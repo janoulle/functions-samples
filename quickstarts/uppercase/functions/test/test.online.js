@@ -17,6 +17,7 @@
 // Follow the instructions in uppercase/README.md for running these tests
 
 // Chai is a commonly used library for creating unit test suites. It is easily extended with plugins.
+const {URL} = require('url');
 const chai = require('chai');
 const assert = chai.assert;
 
@@ -83,8 +84,12 @@ describe('Cloud Functions', () => {
           // Assert code is 303
           assert.equal(code, 303);
           // If the database push is successful, then the URL sent back will have the following format:
-          const expectedRef = new RegExp(projectConfig.databaseURL + '/messages/');
-          assert.isTrue(expectedRef.test(url));
+          const actual = new URL(url);
+          const expected = new URL(projectConfig.databaseURL);
+          assert.equal(actual.origin, expected.origin);
+          assert.isTrue(actual.pathname.startsWith('/messages/'));
+          assert.equal(actual.username, '');
+          assert.equal(actual.password, '');
           done();
         }
       };

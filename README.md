@@ -281,3 +281,32 @@ We'd love that you contribute to the project. Before doing so please read our [C
 ## Build Status
 
 [![Build Status](https://travis-ci.org/firebase/functions-samples.svg?branch=master)](https://travis-ci.org/firebase/functions-samples)
+
+## Security maintenance of the historical examples
+
+The source handlers have focused safety repairs without retiring examples or
+changing their application dependency manifests. The historical Node 8 runtime
+and dependency findings remain unresolved; these samples are not ready for
+production deployment. The broader maintained-sample migration is a separate
+[review decision](https://github.com/janoulle/functions-samples/pull/1).
+
+The hosted Legacy handler safety workflow tests actual handlers with synthetic
+SDK/process fixtures and actual EXIF/image pages at desktop/mobile sizes. Test
+tooling has its own pinned Node 26.15.1/npm 11.21.3 runtime and locked public
+packages. No historical application install, live Firebase operation, account,
+photo upload, native image processing, email or deployment is used. Do not run
+the optional online database test to validate this patch. Test success is not
+a claim that the old application dependencies or deployed runtimes are safe.
+
+Image requests reject malformed/excessive work before canvas allocation. The
+page gives matching limits and retry feedback. Those bounds are not aggregate
+rate limits or a spending cap. The EXIF page inserts metadata/file names as text
+and uses getDownloadURL, which exists in its retained Firebase 5.8.2 SDK.
+[Historical SDK source](https://github.com/firebase/firebase-js-sdk/blob/firebase%405.8.2/packages/storage/src/reference.ts)
+confirms that method; no provider authentication has been tested.
+
+The two changed pages use verified local jQuery 3.8.0 (image page only) and
+Material Design Lite 1.3.0 with licenses. MDL is archived. Other historical CDN
+references, UI flows, provider policies, native ImageMagick builds, CORS/rate
+controls and unsupported application dependencies still need separate review.
+The existing database key mapping and literal cloud object names are preserved.
