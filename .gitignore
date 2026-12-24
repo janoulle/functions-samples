@@ -6,3 +6,6 @@ lerna-debug.log
 *~
 service-account-credentials.json
 **/package-lock.json
+
+# Keep the separate synthetic browser toolchain reproducible.
+!tooling/browser/package-lock.json
