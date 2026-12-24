@@ -24,6 +24,8 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
    await context.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if(url.origin!==origin){blocked.push(url.origin);return route.abort('blockedbyclient');}
+    if(url.pathname==='/fixture-okta-widget.js') return route.fulfill({contentType:'application/javascript',body:await readFile(resolve(process.env.PUBLIC_BROWSER_ASSETS,'okta-sign-in.min.js'))});
+    if(url.pathname==='/okta-config.js') return route.fulfill({contentType:'application/javascript',body:"const OKTA_ORG_URL='https://synthetic-idp.invalid';const OKTA_CLIENT_ID='synthetic-client';const CUSTOM_TOKEN_ENDPOINT='https://synthetic.invalid/api/firebaseCustomToken';"});
     if(url.pathname.startsWith('/api/')) {
      requests.push({url:url.pathname,method:route.request().method(),headers:route.request().headers(),body:route.request().postData()});
      if(sample==='authenticated-json-api') return route.fulfill({contentType:'application/json',body:JSON.stringify(url.pathname==='/api/messages'&&route.request().method()==='POST'?{category:payload,message:payload}:url.pathname==='/api/messages'?[{key:'synthetic-message',message:payload}]:{message:payload})});
@@ -34,8 +36,10 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
     assert.ok(file.startsWith(resolve(root,sample,'public')+'/'));
     let body=await readFile(file);
     if(relative==='index.html') {
-     if(sample==='okta-auth') body='<!doctype html><html><head><title>Synthetic profile component</title><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><h1>Synthetic profile component</h1><div id="user-info"></div><script src="/profile.js"></script></body></html>';
-     else body=safeHtml(body.toString());
+     if(sample==='okta-auth') {
+      body=body.toString().replace(/src="https:\/\/global.oktacdn.com\/[^"]+"/,'src="/fixture-okta-widget.js"');
+      body=safeHtml(body).replace('<script src="/okta-config.js">','<script>window.widgetCalls=0;const OriginalWidget=window.OktaSignIn;window.OktaSignIn=function(config){window.widgetConfig=config;const widget=new OriginalWidget(config);window.widgetApi={showSignIn:typeof widget.showSignIn,callback:typeof widget.authClient.isLoginRedirect};widget.showSignIn=()=>{window.widgetCalls++;return new Promise(()=>{});};return widget;};</script><script src="/okta-config.js">');
+     } else body=safeHtml(body.toString());
     }
     return route.fulfill({contentType:{'.html':'text/html','.js':'application/javascript','.css':'text/css'}[extname(relative)]||'application/octet-stream',body});
    });
@@ -77,8 +81,12 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
     await page.waitForFunction(()=>document.querySelector('#ray-png img')?.naturalWidth===80);
     assert.equal(await page.locator('#ray-png img').count(),1);
    } else {
-    assert.equal(await page.title(),'Synthetic profile component');
-    await page.evaluate(value=>renderUserProfile(document.getElementById('user-info'),{displayName:value,email:'fixture@example.invalid',uid:'synthetic-id'}),payload);
+    assert.equal(await page.title(),'Okta sign-in demo');
+    await page.waitForFunction(()=>window.widgetCalls===1);
+    assert.deepEqual(await page.evaluate(()=>window.widgetApi),{showSignIn:'function',callback:'function'});
+    assert.equal(await page.evaluate(()=>window.widgetConfig.authParams.pkce),true);
+    assert.equal(await page.evaluate(()=>window.widgetConfig.redirectUri),origin+'/index.html');
+    await page.evaluate(value=>window.authState({displayName:value,email:'fixture@example.invalid',uid:'synthetic-id'}),payload);
     assert.equal(await page.locator('#user-info img').count(),0);
     assert.equal(await page.locator('#user-info td').first().innerText(),payload);
     assert.equal(await page.locator('#user-info th').count(),3);

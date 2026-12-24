@@ -91,3 +91,17 @@ bytes and Apache license are checked. This is an archived UI toolkit, not a
 claim of active upstream support. Browser checks exercise its real button and
 form behavior in the two jQuery examples. Other sample flows and provider-hosted
 sign-in widgets remain outside that rendered coverage.
+
+
+The Okta example references widget 7.55.0 with browser integrity checks, replacing
+the 4.1.1 bundle that contained affected jQuery, Handlebars and Underscore copies.
+The consumer uses the current callback/token shape and `showSignIn` API. It keeps
+PKCE enabled, keeps the sample's Classic Engine explicit, and does not change an
+Okta tenant. Token exchange rejects redirects and requires HTTPS outside a local
+emulator. Provider policies, registered redirect URLs, authorization-code support,
+MFA and live Firebase token exchange need a separate deployment review. The
+synthetic test constructs the real widget, checks its current API, and stubs its
+provider-facing sign-in method; it is not a live authentication test.
+
+Upgrade references: [Okta widget upgrade guide](https://developer.okta.com/docs/guides/okta-sign-in-widget-upgrade/)
+and [supported Classic Engine API](https://github.com/okta/okta-signin-widget/blob/master/docs/classic.md).

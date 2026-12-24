@@ -21,12 +21,13 @@
 <html>
 <head>
     <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
     <title>Okta sign-in demo</title>
     <script src="/__/firebase/13.1.0/firebase-app-compat.js"></script>
     <script src="/__/firebase/13.1.0/firebase-auth-compat.js"></script>
     <script src="/__/firebase/init.js"></script>
-    <script src="https://global.oktacdn.com/okta-signin-widget/4.1.1/js/okta-sign-in.min.js" type="text/javascript"></script>
-    <link href="https://global.oktacdn.com/okta-signin-widget/4.1.1/css/okta-sign-in.min.css" type="text/css" rel="stylesheet"/>
+    <script src="https://global.oktacdn.com/okta-signin-widget/7.55.0/js/okta-sign-in.min.js" integrity="sha384-9Tsnnfs5lOwaxzhAYRZFSXu+MHodlNbknKf7380rHh+lKfjbOn7gZQ3jKYKjz53A" crossorigin="anonymous" type="text/javascript"></script>
+    <link href="https://global.oktacdn.com/okta-signin-widget/7.55.0/css/okta-sign-in.min.css" integrity="sha384-ekkgCDdqVW5eNmD2WyCjG0YG2wMIfewBqfGEToupXbSM/J3iNnuh6ICv3C6oF8PE" crossorigin="anonymous" type="text/css" rel="stylesheet"/>
 
     <!-- okta-config.js defines the following values:                       -->
     <!--   OKTA_ORG_URL: Your Okta organization URL                         -->
@@ -43,75 +44,73 @@
     <button onclick="firebase.auth().signOut();">Sign out</button>
 </div>
 <div id="signin-widget" hidden></div>
+<p id="sign-in-error" role="alert" hidden></p>
 <script>
 window.onload = async () => {
+    // Preserve the sample's Classic Engine. No tenant setting is changed here.
     const oktaSignIn = new OktaSignIn({
         baseUrl: OKTA_ORG_URL,
-        redirectUri: window.location.url,
-        authParams: {
-            display: 'page',
-        },
+        clientId: OKTA_CLIENT_ID,
+        redirectUri: window.location.origin + window.location.pathname,
+        useClassicEngine: true,
+        authParams: {scopes: ['openid', 'profile', 'email'], pkce: true},
         el: '#signin-widget',
     });
-
-    if (oktaSignIn.hasTokensInUrl()) {
-        // The user has been redirected back to your app after signing in with
-        // Okta. Get the Okta access token from the response and use it to
-        // authenticate with Firebase.
-
-        // Get the access token from Okta.
-        const oktaTokenResponse = await oktaSignIn.authClient.token.parseFromUrl();
-        const accessToken = oktaTokenResponse.tokens.accessToken.value;
-        const oktaUserName = oktaTokenResponse.tokens.idToken.claims.name || '';
-        const oktaUserEmail = oktaTokenResponse.tokens.idToken.claims.email || '';
-
-        // Use the access token to call the firebaseCustomToken endpoint.
-        const firebaseTokenResponse = await fetch(CUSTOM_TOKEN_ENDPOINT, {
-            headers: {
-                'Authorization': `Bearer ${accessToken}`,
+    const showError = () => {
+        const error = document.getElementById('sign-in-error');
+        error.textContent = 'Sign-in could not finish. Check the provider configuration and try again.';
+        error.hidden = false;
+    };
+    const signInWithTokens = async (tokens) => {
+        const accessToken = tokens.accessToken && tokens.accessToken.accessToken;
+        if (!accessToken) throw new Error('Access token missing');
+        const endpoint = new URL(CUSTOM_TOKEN_ENDPOINT);
+        const localEmulator = endpoint.protocol === 'http:' &&
+            ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
+        if (endpoint.protocol !== 'https:' && !localEmulator) {
+            throw new Error('HTTPS token endpoint required');
+        }
+        const response = await fetch(endpoint.href, {
+            headers: {'Authorization': `Bearer ${accessToken}`},
+            credentials: 'omit',
+            redirect: 'error',
+        });
+        if (!response.ok) throw new Error('Token exchange failed');
+        const firebaseToken = await response.text();
+        await firebase.auth().signInWithCustomToken(firebaseToken);
+        const claims = tokens.idToken ? tokens.idToken.claims : {};
+        const user = firebase.auth().currentUser;
+        if (user.displayName !== (claims.name || '')) {
+            await user.updateProfile({displayName: claims.name || ''});
+        }
+        if (user.email !== (claims.email || '')) {
+            await user.updateEmail(claims.email || '');
+        }
+    };
+    try {
+        if (oktaSignIn.authClient.isLoginRedirect()) {
+            const response = await oktaSignIn.authClient.token.parseFromUrl();
+            await signInWithTokens(response.tokens);
+        }
+        firebase.auth().onAuthStateChanged((user) => {
+            const authenticated = !!user;
+            document.getElementById('authenticated-user-content').hidden = !authenticated;
+            document.getElementById('signin-widget').hidden = authenticated;
+            if (authenticated) {
+                renderUserProfile(document.getElementById('user-info'), user);
+                oktaSignIn.remove();
+            } else {
+                document.getElementById('user-info').replaceChildren();
+                // showSignIn supports direct tokens and policy-required redirects.
+                oktaSignIn.showSignIn().then(async (result) => {
+                    if (result.tokens) await signInWithTokens(result.tokens);
+                }).catch(showError);
             }
         });
-        const firebaseToken = await firebaseTokenResponse.text();
-
-        // Use the Firebase custom token to authenticate with Firebase.
-        try {
-            await firebase.auth().signInWithCustomToken(firebaseToken);
-
-            // Now that the user is authenticated, you can use auth-enabled
-            // Firebase services. In this example, we update the Firebase
-            // user profile with information from Okta:
-            const user = firebase.auth().currentUser;
-            if (user.displayName !== oktaUserName) {
-                await user.updateProfile({displayName: oktaUserName});
-            }
-            if (user.email !== oktaUserEmail) {
-                await user.updateEmail(oktaUserEmail);
-            }
-        } catch (err) {
-            console.error('Error signing in with custom token.');
-        }
+    } catch {
+        showError();
     }
-
-    firebase.auth().onAuthStateChanged((user) => {
-        if (user) {
-            // User is signed in. Display some user profile information.
-            renderUserProfile(document.getElementById('user-info'), user);
-            document.getElementById('authenticated-user-content').hidden = false;
-            document.getElementById('signin-widget').hidden = true;
-        } else {
-            // User is signed out. Display the Okta sign-in widget.
-            oktaSignIn.showSignInToGetTokens({
-                clientId: OKTA_CLIENT_ID,
-                redirectUri: window.location.url,
-                getAccessToken: true,
-                getIdToken: true,
-                scope: 'openid profile email',
-            });
-            document.getElementById('authenticated-user-content').hidden = true;
-            document.getElementById('signin-widget').hidden = false;
-        }
-    });
-}
+};
 </script>
 </body>
 </html>

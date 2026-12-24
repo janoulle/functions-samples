@@ -38,6 +38,12 @@ jobs:
               cmp "tooling/browser/node_modules/material-design-lite/dist/$(basename "$file")" "$file"
             done
           done
+      - name: Prepare the pinned public widget as data for offline compatibility checks
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/public-browser-assets"
+          curl --fail --silent --show-error --location https://global.oktacdn.com/okta-signin-widget/7.55.0/js/okta-sign-in.min.js --output "$RUNNER_TEMP/public-browser-assets/okta-sign-in.min.js"
+          printf '%s  %s\n' '1eb9adf122053a68939744be25ccd2c541e9257e3391f8e1d94b47887edfd85c' "$RUNNER_TEMP/public-browser-assets/okta-sign-in.min.js" | sha256sum --check
       - name: Exercise production consumers without network or provider credentials
         run: |
           set -euo pipefail
@@ -47,9 +53,9 @@ jobs:
           mkdir -p test-results
           docker run --rm --network=none --user="$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=512 --memory=4g --cpus=2 --shm-size=512m \
             --tmpfs /tmp:rw,nosuid,nodev,size=1g \
-            -e HOME=/tmp -e CI=true -e PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+            -e HOME=/tmp -e CI=true -e PLAYWRIGHT_BROWSERS_PATH=/ms-playwright -e PUBLIC_BROWSER_ASSETS=/public-browser-assets \
             -e PATH="$runtime_root/bin:/usr/local/bin:/usr/bin:/bin" \
-            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" -v "$GITHUB_WORKSPACE/test-results:$GITHUB_WORKSPACE/test-results:rw" -v "$runtime_root:$runtime_root:ro" \
+            -v "$RUNNER_TEMP/public-browser-assets:/public-browser-assets:ro" -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" -v "$GITHUB_WORKSPACE/test-results:$GITHUB_WORKSPACE/test-results:rw" -v "$runtime_root:$runtime_root:ro" \
             -w "$GITHUB_WORKSPACE" "$image" \
             sh -euc 'test "$(node --version)" = "v22.24.0"; node --test test/browser.test.mjs'
       - name: Preserve synthetic test screenshots in the existing repository audience

@@ -66,7 +66,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/retire-external"
           curl --fail --silent --show-error --location https://cdn.jsdelivr.net/algoliasearch/3/algoliasearch.min.js --output "$RUNNER_TEMP/retire-external/algoliasearch-major-3.js"
           curl --fail --silent --show-error --location https://www.gstatic.com/firebasejs/ui/4.5.0/firebase-ui-auth.js --output "$RUNNER_TEMP/retire-external/firebaseui-4.5.0.js"
-          curl --fail --silent --show-error --location https://global.oktacdn.com/okta-signin-widget/4.1.1/js/okta-sign-in.min.js --output "$RUNNER_TEMP/retire-external/okta-signin-widget-4.1.1.js"
+          curl --fail --silent --show-error --location https://global.oktacdn.com/okta-signin-widget/7.55.0/js/okta-sign-in.min.js --output "$RUNNER_TEMP/retire-external/okta-signin-widget-7.55.0.js"
           curl --fail --silent --show-error --location https://js.stripe.com/v3/ --output "$RUNNER_TEMP/retire-external/stripe-v3-rolling.js"
           sha256sum "$RUNNER_TEMP/retire-external/"*.js > "$RUNNER_TEMP/retire-results/external-browser-snapshots.sha256"
           docker run --rm --network=none --user="$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=64 --memory=512m --cpus=2 \
