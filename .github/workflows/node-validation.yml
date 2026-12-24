@@ -58,7 +58,7 @@ jobs:
           docker run --rm --network=none --user="$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=512 --memory=4g --cpus=2 \
             --tmpfs /tmp:rw,nosuid,nodev,size=512m \
             -e HOME=/tmp -e CI=true -e GCLOUD_PROJECT=synthetic-security-fixture -e npm_config_ignore_scripts=true -e npm_config_audit=false \
-            -e PATH="$runtime_root/bin:/usr/local/bin:/usr/bin:/bin" \
+            -e PATH="$runtime_root/bin:$tool_root/node_modules/.bin:$GITHUB_WORKSPACE/node_modules/.bin:/usr/local/bin:/usr/bin:/bin" \
             -e EXPECTED_NODE="v${{ matrix.node }}" -e SAMPLE_DIR="$SAMPLE_DIR" -e PNPM_CLI="$tool_root/node_modules/pnpm/bin/pnpm.cjs" \
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:rw" -v "$runtime_root:$runtime_root:ro" -v "$tool_root:$tool_root:ro" \
             -w "$GITHUB_WORKSPACE" \
