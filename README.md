@@ -105,3 +105,11 @@ provider-facing sign-in method; it is not a live authentication test.
 
 Upgrade references: [Okta widget upgrade guide](https://developer.okta.com/docs/guides/okta-sign-in-widget-upgrade/)
 and [supported Classic Engine API](https://github.com/okta/okta-signin-widget/blob/master/docs/classic.md).
+
+
+Additional static findings are being addressed in this candidate. Demo auth
+encodes its fixed-host path input and rejects redirects, validates body types,
+and logs status instead of credentials or tokens. OAuth error responses use
+generic plain text. Sheets/presence diagnostics avoid raw provider or database
+content. These changes do not create production authentication, rate limits,
+provider accounts or a deployment; the sample-retirement decision remains open.

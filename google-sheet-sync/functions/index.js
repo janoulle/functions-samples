@@ -87,8 +87,8 @@ exports.oauthcallback = functions
           "App successfully configured with new Credentials. " +
             "You can now close this page.",
         );
-    } catch (error) {
-      res.status(400).send(error);
+    } catch {
+      res.status(400).type("text/plain").send("Authorization failed.");
     }
   });
 
@@ -128,8 +128,8 @@ function appendPromise(requestWithoutAuth) {
         request.auth = client;
         return sheets.spreadsheets.values.append(request, (err, response) => {
           if (err) {
-            functions.logger.log(`The API returned an error: ${err}`);
-            return reject(err);
+            functions.logger.log("The Sheets API request failed.");
+            return reject(new Error("The Sheets API request failed."));
           }
           return resolve(response.data);
         });
