@@ -22,7 +22,7 @@ const app = express();
 // [END import]
 
 // [START middleware]
-const cors = require('cors')({origin: true});
+const cors = require('cors')({origin: '*', credentials: false});
 app.use(cors);
 // [END middleware]
 

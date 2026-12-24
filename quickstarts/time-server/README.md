@@ -12,6 +12,12 @@ Further reading:
  - [Read more about the Firebase SDK for Cloud Functions](https://firebase.google.com/docs/functions)
 
 
+## Browser access policy
+
+This example returns public time data. It allows browser reads from any origin without credentials. It sends a fixed wildcard origin and explicitly disables credentialed cross-origin reads. It does not reflect a caller's origin.
+
+This policy does not authenticate callers or limit requests and compute costs. Configure service-wide limits before deployment. If the endpoint gains private data or privileged operations, replace this public policy with authentication and specific allowed origins.
+
 ## Initial setup, build tools and dependencies
 
 ### 1. Clone this repo

@@ -1,3 +1,4 @@
+import http from 'node:http';
 import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -157,5 +158,82 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
   assert.equal(await page.locator('body').innerText(),'Hello '+name);assert.deepEqual(errors,[]);
   await page.screenshot({path:'test-results/authorized-plain-text-'+layout+'.png',fullPage:true});
   t.diagnostic('Actual authorization middleware and greeting; Firebase/Express transport mocked. HTML control executes; actual response headers preserve the same user name as text.');
+ });
+}
+
+async function publicClockServers(t) {
+ const actualCors=require('cors');
+ const app={middleware:[],routes:{},use(fn){this.middleware.push(fn);},get(path,fn){this.routes[path]=fn;}};
+ const modules={'firebase-functions':{https:{onRequest:fn=>fn}},express:()=>app,cors:actualCors,moment:()=>({format:()=> 'synthetic-public-date'})};
+ const handlers={};
+ for(const [name,file] of [['date','quickstarts/time-server/functions/index.js'],['bongs','quickstarts/big-ben/functions/index.js']]) {
+  const exports={};
+  vm.runInNewContext(await readFile(file,'utf8'),{
+   exports,console:{log(){}},require:name=>{assert.ok(Object.hasOwn(modules,name));return modules[name];},
+  },{filename:file,timeout:1000});
+  handlers[name]=name==='date'?exports.date:exports.app;
+ }
+ const transport=res=>{
+  res.status=code=>{res.statusCode=code;return res;};
+  res.set=(name,value)=>{res.setHeader(name,value);return res;};
+  res.send=body=>{res.end(String(body));return res;};
+  res.json=body=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(body));return res;};
+  return res;
+ };
+ const server=http.createServer((req,res)=>{
+  const url=new URL(req.url,'http://fixture.invalid');req.query=Object.fromEntries(url.searchParams);req.body=undefined;transport(res);
+  if(url.pathname==='/date')return handlers.date(req,res);
+  if(url.pathname==='/api')return app.middleware[0](req,res,()=>app.routes['/api'](req,res));
+  res.statusCode=404;res.end('Not found');
+ });
+ const client=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Public clock policy</title><p>Credential-free clock client</p>');});
+ for(const item of [server,client]) {
+  await new Promise((resolve,reject)=>{item.once('error',reject);item.listen(0,'127.0.0.1',resolve);});
+  t.after(async()=>{item.closeAllConnections();await new Promise(resolve=>item.close(resolve));});
+ }
+ return {clockOrigin:'http://127.0.0.1:'+server.address().port,clientOrigin:'http://127.0.0.1:'+client.address().port};
+}
+for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},mobile:{width:390,height:844}})) {
+ test('public clock CORS allows anonymous reads and rejects credentialed browser reads: '+layout,{timeout:90000},async t=>{
+  const {clockOrigin,clientOrigin}=await publicClockServers(t);
+  const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
+  const context=await browser.newContext({viewport,serviceWorkers:'block'}),unexpected=[],errors=[],messages=[];
+  await context.routeWebSocket('**/*',socket=>socket.close());
+  await context.route('**/*',route=>{
+   if(![clockOrigin,clientOrigin].includes(new URL(route.request().url()).origin)){unexpected.push('unexpected origin');return route.abort('blockedbyclient');}
+   return route.continue();
+  });
+  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',message=>{if(['error','warning'].includes(message.type()))messages.push(message.text());});
+  await page.goto(clientOrigin);
+  const paths=['/date?format=synthetic','/api'];
+  for(const path of paths) {
+   const direct=await fetch(clockOrigin+path,{headers:{Origin:clientOrigin}});
+   assert.equal(direct.status,200);assert.equal(direct.headers.get('access-control-allow-origin'),'*');
+   assert.equal(direct.headers.get('access-control-allow-credentials'),null);
+  }
+  const result=await page.evaluate(async({origin,paths})=>{
+   const rows=[];
+   for(const path of paths) {
+    const response=await fetch(origin+path,{credentials:'omit'});
+    rows.push({status:response.status,body:await response.text()});
+   }
+   return rows;
+  },{origin:clockOrigin,paths});
+  assert.deepEqual(result.map(r=>r.status),[200,200]);assert.equal(result[0].body,'synthetic-public-date');
+  assert.match(JSON.parse(result[1].body).bongs,/^(BONG ){1,12}$/);
+  const rejected=await page.evaluate(async({origin,paths})=>{
+   const rows=[];
+   for(const path of paths) {
+    try{await fetch(origin+path,{credentials:'include'});rows.push(false);}
+    catch{rows.push(true);}
+   }
+   return rows;
+  },{origin:clockOrigin,paths});
+  assert.deepEqual(rejected,[true,true]);
+  for(const path of paths)assert.equal((await fetch(clockOrigin+path)).status,200);
+  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+  assert.ok(messages.every(value=>value.includes(clockOrigin)&&/Cross-Origin Request Blocked/.test(value)&&/Credential.*not supported|credentials/i.test(value)));
+  t.diagnostic('Real cors 2.8.6 and actual clock handlers across two loopback origins inside the network-disabled hosted container. Firebase/Express transport and date formatting are fixtures; no deployed service or credential was used.');
  });
 }
