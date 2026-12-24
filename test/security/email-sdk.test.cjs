@@ -22,3 +22,20 @@ test('The current email SDK keeps the text-payload contract with mocked transpor
  assert.equal(payload.text,'Synthetic fixture');
  assert.ok(JSON.stringify(payload.to).includes('recipient@example.invalid'));
 });
+
+test('The email renderer still converts ordinary Unicode HTML to plain text',async()=>{
+ const sampleRequire=createRequire(path.resolve('email-confirmation/functions/package.json'));
+ const sdkRequire=createRequire(sampleRequire.resolve('resend'));
+ const rendererRequire=createRequire(sdkRequire.resolve('@react-email/render'));
+ const React=rendererRequire('react');
+ const {render}=sdkRequire('@react-email/render');
+ const content=React.createElement('html',null,React.createElement('body',null,
+  React.createElement('h1',null,'Synthetic café'),
+  React.createElement('p',null,'Private fixture only'),
+  React.createElement('a',{href:'https://example.invalid/synthetic'},'Fixture link')));
+ const plain=await render(content,{plainText:true});
+ assert.ok(plain.includes('café'));
+ assert.ok(plain.includes('Private fixture only'));
+ assert.ok(plain.includes('https://example.invalid/synthetic'));
+ assert.ok(!plain.includes('<h1>'));
+});
