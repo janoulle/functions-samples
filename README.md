@@ -33,7 +33,7 @@ shell disabled. They no longer require the obsolete child-process-promise /
 cross-spawn chain. Image inputs use fresh private temporary directories and fixed local basenames.
 Cloud object keys are kept literal; parent segments are not normalized into a
 different storage prefix. Cleanup runs on success and failure. Child output is
-not included in error messages. EXIF contents are not written to logs. Current Resend replaces
+not included in error messages. EXIF contents are not written to logs. Resend 6.50.0 replaces
 its older bundled rendering graph; transitive override floors require real
 consumer tests and a clean audit. Provider use and external binaries still need
 separate verification before deployment.
@@ -59,3 +59,7 @@ credential creation or live API use is part of this security work.
 This folder contains examples for 1st gen functions. Note that 2nd gen functions are available and the recommended platform for Cloud Functions for Firebase.
 
 See a description of all samples in this folder in the [root README](../README.md).
+The existing 72-hour package maturity guard remains enabled. The newer email
+SDK release was too recent for that guard; the selected 6.50.0 release was
+published on 18 December 2026. Its real text-payload API is checked with mocked
+transport and synthetic addresses. No email is sent by this check.
