@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFile,mkdir} from 'node:fs/promises';
+import {resolve,extname} from 'node:path';
+import {createRequire} from 'node:module';
+const require=createRequire(resolve('tooling/browser/package.json'));
+const {firefox}=require('playwright');
+const root=resolve('.'),origin='https://synthetic.invalid';
+const payload='<img src=x onerror="window.syntheticInjection=true">Synthetic café';
+const safeHtml=source=>source.replace(/<script\b[^>]*src=["'](?:https?:|\/\/|\/__\/firebase\/)[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*href=["']https?:[^>]*>/gi,'');
+for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},mobile:{width:390,height:844}})) {
+ for(const sample of ['authenticated-json-api','image-maker','okta-auth']) {
+  test(sample+' synthetic browser contract: '+layout,{timeout:90000},async t=>{
+   await mkdir('test-results',{recursive:true});
+   const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
+   const context=await browser.newContext({viewport,serviceWorkers:'block'});
+   const errors=[],blocked=[],requests=[];
+   await context.addInitScript(()=>{
+    window.componentHandler={upgradeElements(){}};
+    const auth={currentUser:null,onAuthStateChanged(fn){window.authState=fn;fn(null);},signOut(){auth.currentUser=null;window.authState(null);},signInWithPopup(){auth.currentUser={getIdToken:async()=> 'synthetic-not-a-real-token'};window.authState(auth.currentUser);}};
+    const getAuth=()=>auth;getAuth.GoogleAuthProvider=function(){};
+    window.firebase={auth:getAuth};
+   });
+   await context.routeWebSocket('**/*',socket=>socket.close());
+   await context.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==origin){blocked.push(url.origin);return route.abort('blockedbyclient');}
+    if(url.pathname.startsWith('/api/')) {
+     requests.push({url:url.pathname,method:route.request().method(),headers:route.request().headers(),body:route.request().postData()});
+     if(sample==='authenticated-json-api') return route.fulfill({contentType:'application/json',body:JSON.stringify(url.pathname==='/api/messages'&&route.request().method()==='POST'?{category:payload,message:payload}:url.pathname==='/api/messages'?[{key:'synthetic-message',message:payload}]:{message:payload})});
+     return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="blue"/></svg>'});
+    }
+    let relative=url.pathname.slice(1)||'index.html';
+    const file=resolve(root,sample,'public',relative);
+    assert.ok(file.startsWith(resolve(root,sample,'public')+'/'));
+    let body=await readFile(file);
+    if(relative==='index.html') {
+     if(sample==='okta-auth') body='<!doctype html><html><head><title>Synthetic profile component</title><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><h1>Synthetic profile component</h1><div id="user-info"></div><script src="/profile.js"></script></body></html>';
+     else body=safeHtml(body.toString());
+    }
+    return route.fulfill({contentType:{'.html':'text/html','.js':'application/javascript','.css':'text/css'}[extname(relative)]||'application/octet-stream',body});
+   });
+   const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+   page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+   await page.goto(origin+'/index.html');
+   assert.equal(new URL(page.url()).origin,origin);
+   assert.ok((await page.locator('body').innerText()).trim().length>10);
+   assert.equal(await page.locator('nextjs-portal, vite-error-overlay').count(),0);
+   if(sample==='authenticated-json-api') {
+    assert.match(await page.title(),/Authenticated JSON API/i);
+    await page.waitForFunction(()=>!!window.demo?.$messageTextarea);
+    assert.equal(await page.locator('#demo-message').isDisabled(),true);
+    await page.locator('#demo-sign-in-button').click();
+    await page.locator('#demo-message').fill(payload);
+    await page.locator('#demo-create-message').click();
+    await page.waitForFunction(()=>document.querySelector('#demo-create-message-result').textContent.includes('Synthetic café'));
+    assert.equal(await page.locator('#demo-create-message-result img').count(),0);
+    assert.ok((await page.locator('#demo-create-message-result b').innerText()).includes(payload));
+    assert.equal(await page.locator('#demo-message').inputValue(),'');
+    const post=requests.find(r=>r.method==='POST');assert.equal(post.headers.authorization,'Bearer synthetic-not-a-real-token');assert.equal(JSON.parse(post.body).message,payload);
+    await page.evaluate(()=>window.demo.listMessages({target:document.querySelector('#message-list-button-all')}));
+    await page.waitForFunction(()=>document.querySelector('#demo-message-details').textContent.includes('Synthetic café'));
+    assert.equal(await page.locator('#demo-message-list img').count(),0);
+    await page.locator('#demo-sign-out-button').click();
+    assert.equal(await page.locator('#demo-message').isDisabled(),true);
+    assert.equal(await page.locator('#demo-message-details').innerText(),'');
+   } else if(sample==='image-maker') {
+    assert.match(await page.title(),/Image Maker/i);
+    const before=await page.locator('.raySection').count();
+    await page.getByText('Add New Tracer',{exact:true}).click();assert.equal(await page.locator('.raySection').count(),before+1);
+    await page.getByText('Remove Last Tracer',{exact:true}).click();assert.equal(await page.locator('.raySection').count(),before);
+    await page.evaluate(()=>generateClock());
+    await page.waitForFunction(()=>document.querySelector('#clock-png img')?.naturalWidth===80);
+    assert.equal(await page.locator('#clock-directions').isVisible(),false);
+    assert.equal(await page.locator('#clock-png .loading').count(),0);
+    const rejected=await page.evaluate(()=>{try{updateImage('clock','https://external.invalid/unsafe');return false;}catch{return true;}});assert.equal(rejected,true);
+    await page.evaluate(value=>updateImage('ray','/api/ray?tracers='+encodeURIComponent(value)),payload);
+    await page.waitForFunction(()=>document.querySelector('#ray-png img')?.naturalWidth===80);
+    assert.equal(await page.locator('#ray-png img').count(),1);
+   } else {
+    assert.equal(await page.title(),'Synthetic profile component');
+    await page.evaluate(value=>renderUserProfile(document.getElementById('user-info'),{displayName:value,email:'fixture@example.invalid',uid:'synthetic-id'}),payload);
+    assert.equal(await page.locator('#user-info img').count(),0);
+    assert.equal(await page.locator('#user-info td').first().innerText(),payload);
+    assert.equal(await page.locator('#user-info th').count(),3);
+    await page.evaluate(()=>renderUserProfile(document.getElementById('user-info'),{displayName:'Synthetic café',email:'fixture@example.invalid',uid:'synthetic-id'}));
+   }
+   assert.equal(await page.evaluate(()=>!!window.syntheticInjection),false);
+   assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
+   await page.screenshot({path:'test-results/'+sample+'-'+layout+'.png',fullPage:true});
+   t.diagnostic('Production consumers only; Firebase/auth/image transports are synthetic. External provider scripts and styles are excluded. No live authentication or cloud request is exercised.');
+  });
+ }
+}

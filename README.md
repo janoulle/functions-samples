@@ -58,8 +58,19 @@ credential creation or live API use is part of this security work.
 
 This folder contains examples for 1st gen functions. Note that 2nd gen functions are available and the recommended platform for Cloud Functions for Firebase.
 
-See a description of all samples in this folder in the [root README](../README.md).
+See each retained example’s README for its provider-specific setup.
 The existing 72-hour package maturity guard remains enabled. The newer email
 SDK release was too recent for that guard; the selected 6.50.0 release was
 published on 18 December 2026. Its real text-payload API is checked with mocked
 transport and synthetic addresses. No email is sent by this check.
+
+
+The authenticated API and image-maker pages serve pinned local jQuery 3.8.0
+copies. Hosted checks compare their bytes and license with the locked public
+package. Synthetic desktop and mobile browser checks exercise actual message,
+image and profile code. Remote Firebase, Okta, image and style services are
+excluded or mocked. These checks do not establish live sign-in, provider UI
+layout or cloud image generation. Message and profile fields are inserted as
+text. The image UI constructs DOM nodes and accepts only its own image routes.
+Other external web dependencies require separate review; the lockfile and
+copied-file scans alone do not cover them.

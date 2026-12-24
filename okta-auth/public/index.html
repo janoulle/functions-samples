@@ -34,6 +34,7 @@
     <!--   CUSTOM_TOKEN_ENDPOINT: The URL of your custom token endpoint     -->
     <!-- Create this file with setup.js or manually.                        -->
     <script src="/okta-config.js"></script>
+    <script src="/profile.js"></script>
 </head>
 <body>
 <div id="authenticated-user-content" hidden>
@@ -94,21 +95,7 @@ window.onload = async () => {
     firebase.auth().onAuthStateChanged((user) => {
         if (user) {
             // User is signed in. Display some user profile information.
-            document.getElementById('user-info').innerHTML = `\
-                    <table>
-                        <tr>
-                            <th>Display name</th>
-                            <td>${user.displayName}</td>
-                        </tr>
-                        <tr>
-                            <th>Email address</th>
-                            <td>${user.email}</td>
-                        </tr>
-                        <tr>
-                            <th>Unique ID</th>
-                            <td>${user.uid}</td>
-                        </tr>
-                    </table>`;
+            renderUserProfile(document.getElementById('user-info'), user);
             document.getElementById('authenticated-user-content').hidden = false;
             document.getElementById('signin-widget').hidden = true;
         } else {

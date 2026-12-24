@@ -1,0 +1,39 @@
+name: Synthetic Firebase browser consumers
+on:
+  pull_request:
+  push:
+    branches: [Node-8]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      npm_config_ignore_scripts: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm --prefix tooling/browser ci --ignore-scripts --no-audit --no-fund
+      - name: Verify pinned local jQuery copies and preserved license
+        run: |
+          for sample in authenticated-json-api image-maker; do
+            cmp tooling/browser/node_modules/jquery/dist/jquery.min.js "$sample/public/vendor/jquery-3.8.0.min.js"
+            cmp tooling/browser/node_modules/jquery/LICENSE.txt "$sample/public/vendor/LICENSE-jquery-3.8.0.txt"
+          done
+      - name: Install the pinned browser only on this disposable runner
+        run: node tooling/browser/node_modules/playwright/cli.js install --with-deps firefox
+      - name: Exercise production message, profile and image consumers with synthetic content
+        run: node --test test/browser.test.mjs
+      - name: Preserve synthetic test screenshots in the existing repository audience
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: synthetic-browser-test-evidence
+          path: test-results/*.png
+          if-no-files-found: warn

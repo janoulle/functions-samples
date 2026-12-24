@@ -173,19 +173,22 @@
       </div>
     </main>
   </div>
-  <script
-    src="https://code.jquery.com/jquery-2.2.4.min.js"
-    integrity="sha256-BbhdlvQf/xTY9gja0Dq3HiwQF8LaCRTXxZKRutelT44="
-    crossorigin="anonymous">
-  </script>
+  <script src="/vendor/jquery-3.8.0.min.js"></script>
   <script>
     function updateImage(divId, imageUrl) {
-      $(`#${divId}-png`).html(`<div class='loading'>generating...</div><img src='${imageUrl}'/>`);
+      const url = new URL(imageUrl, window.location.origin);
+      if (url.origin !== window.location.origin || !/^\/api\/(ray|spark|clock)$/.test(url.pathname)) {
+        throw new Error('Unexpected image endpoint');
+      }
+      $(`#${divId}-png`).empty().append(
+        $('<div>').addClass('loading').text('generating...'),
+        $('<img>').attr('src', url.href).attr('alt', 'Generated sample image'),
+      );
       $(`#${divId}-png img`).on('load', function() {
         $(`#${divId}-png .loading`).remove();
       });
       $(`#${divId}-png`).css('display','block');
-      $(`#${divId}-directions`).css('display','hidden');
+      $(`#${divId}-directions`).hide();
     }
     function addTracer() {
       $('#ray-sections').append(`<div class="mdl-card__supporting-text mdl-card--border raySection">

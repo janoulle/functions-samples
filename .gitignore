@@ -28,3 +28,5 @@ agent_scratch/
 
 # The scanner is an independently locked npm tool, outside the app workspace.
 !tooling/retirejs/package-lock.json
+
+!tooling/browser/package-lock.json

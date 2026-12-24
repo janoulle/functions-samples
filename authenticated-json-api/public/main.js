@@ -73,16 +73,15 @@ Demo.prototype.createMessage = function () {
         this.$messageTextarea.val("");
         this.$messageTextarea.parent().removeClass("is-dirty");
 
-        this.$createMessageResult.html(
-          "Created <b>" +
-            response.category +
-            "</b> message: " +
-            response.message,
+        this.$createMessageResult.empty().append(
+          document.createTextNode('Created '),
+          $('<b>').text(response.category),
+          document.createTextNode(' message: ' + response.message),
         );
       }.bind(this),
     )
     .catch(function (error) {
-      console.log("Error creating message:", message);
+      console.log("Error creating message.");
       throw error;
     });
 };
