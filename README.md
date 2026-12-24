@@ -1,421 +1,58 @@
-# Cloud Functions for Firebase Sample Library
-
-This repository contains a collection of samples showcasing some typical uses of [Cloud Functions for Firebase](https://firebase.google.com/features/functions).
-
-Samples are available for **Node** (1st and 2nd gen) and **Python** (2nd gen).
-
-### What's Cloud Functions for Firebase?
-
-Cloud Functions is a hosted, private, and scalable environment where you can run JavaScript or Python code. [Cloud Functions for Firebase](https://firebase.google.com/features/functions) integrates the Firebase platform by letting you write code that responds to events and invokes functionality exposed by other Firebase features.
-
-## Prerequisites
-
-> All samples require the Blaze pay-as-you-go billing plan to deploy. Learn more about [pricing](https://firebase.google.com/pricing#cloud-functions).
-
-To learn how to get started with Cloud Functions for Firebase by having a look at the [Getting Started Guide](https://firebase.google.com/docs/functions/get-started), trying the [quickstart samples](/Node/quickstarts) and looking at [the documentation](https://firebase.google.com/docs/functions).
-
-<a name="quickstarts"></a>
-## Quickstarts
-
-Minimal samples for each Cloud Functions trigger type.
-
-### Quickstart: Uppercaser for Firestore
-
-- [Node 2nd gen](/Node/quickstarts/uppercase-firestore/)
-- [Python](/Python/quickstarts/uppercase-firestore/)
-- [Node 1st gen](/Node-1st-gen/quickstarts/uppercase-firestore/)
-
-This quickstart sample demonstrates using **Cloud Functions** triggered by **Firestore events**. The function transforms message text written to Firestore to uppercase.
-
-### Quickstart: Add numbers and sanitize text with callable functions
-
-- [Dart](/Dart/quickstarts/callable-functions/)
-- [Node 2nd gen](/Node/quickstarts/callable-functions/)
-- [Python](/Python/quickstarts/callable-functions)
-- [Node 1st gen](/Node-1st-gen/quickstarts/callable-functions/)
-
-### Quickstart: Stream responses with callable functions
-
-- [Dart](/Dart/quickstarts/callable-functions-streaming/)
-- [Node 2nd gen](/Node/quickstarts/callable-functions-streaming/)
-
-### HTTPS trigger quickstart: Time Server
-
-- [Dart](/Dart/quickstarts/https-time-server/)
-- [Node 2nd gen](/Node/quickstarts/https-time-server/)
-- [Python](/Python/quickstarts/https-time-server/)
-- [Node 1st gen](/Node-1st-gen/quickstarts/https-time-server/)
-
-This quickstart sample demonstrates using **Cloud Functions** triggered by **HTTPS requests**. The function returns the current server time and allows for date time formatting.
-
-### Quickstart: Uppercaser for Realtime Database
-
-- [Node 2nd gen](/Node/quickstarts/uppercase-rtdb/)
-- [Python](/Python/quickstarts/uppercase-rtdb/)
-- [Node 1st gen](/Node-1st-gen/quickstarts/uppercase-rtdb/)
-
-This quickstart sample demonstrates using **Cloud Functions** triggered by **Realtime Database events**. The function transforms message text written to Realtime Database to uppercase.
-
-### Hosting triggered HTTPS function quickstart: Big Ben
-
-- [Node 1st gen](/Node-1st-gen/quickstarts/big-ben/)
-
-This quickstart demonstrates using **Cloud Functions** with an HTTPS trigger that's triggered by a Firebase Hosting URL. The function will display a repeated number of "BONG"s depending on the hour of the day.
-
-### Cloud Storage trigger quickstart: Thumbnail generator
-
-- [Node 2nd gen](/Node/quickstarts/thumbnails/)
-- [Python](/Python/thumbnails/)
-- [Node 1st gen](/Node-1st-gen/quickstarts/thumbnails/)
-
-This quickstart sample demonstrates using **Cloud Functions** triggered by **Firebase Storage events**. The function generates a thumbnail of uploaded images.
-
-### Auth trigger quickstart: Welcome Email
-
-- [Node 2nd gen](/Node/quickstarts/email-users/)
-- [Python](/Python/quickstarts/email-users/)
-- [Node 1st gen](/Node-1st-gen/quickstarts/email-users/)
-
-This quickstart sample demonstrates using **Cloud Functions** triggered by **Firebase Auth events**. The function sends a Welcome Email when user accounts are created (or when users sign-in using an Identity Provider for the first time) and sends a Goodbye Email when user accounts are deleted.
-
-### Auth blocking trigger quickstart: Validate and check user status
-
-- [Node 2nd gen](/Node/quickstarts/auth-blocking-functions/)
-- [Python](/Python/quickstarts/auth-blocking-functions/)
-- [Node 1st gen](/Node-1st-gen/quickstarts/auth-blocking-functions/)
-
-This quickstart demonstrates using **Auth blocking functions** to validate a user's email before they are allowed to sign in, and to see if a user is part of a list of banned users in Firestore.
-
-### PubSub trigger quickstart: Hello World
-
-- [Node 2nd gen](/Node/quickstarts/pubsub-helloworld/)
-- [Python](/Python/quickstarts/pubsub-helloworld/)
-- [Node 1st gen](/Node-1st-gen/quickstarts/pubsub-helloworld/)
-
-This quickstart sample demonstrates using **Cloud Functions** triggered by **PubSub events**. The functions log the PubSub payload in a Hello world message.
-
-### Test Lab trigger quickstart: Log when a matrix completes
-
-- [Node 2nd gen](/Node/quickstarts/testlab-matrix-completed/)
-
-### Test Lab trigger: Send test results to Slack
-
-- [Node 2nd gen](/Node/testlab-to-slack/)
-- [Python](/Python/testlab-to-slack/)
-
-Trigger a function on test completion, retrieve the test matrix data from the CloudEvent object, and send the corresponding test results to a Slack channel.
-
-### Firebase Alerts trigger quickstart: Send crash reports to Discord
-
-- [Node 2nd gen](/Node/alerts-to-discord/)
-- [Python](/Python/alerts-to-discord/)
-- Node 1st gen: not supported
-
-Trigger a function based on a Firebase Alert, and send information about the alert to a channel in a Discord server.
-
-### Custom Events: Save image metadata
-
-- [Node 2nd gen](/Node/quickstarts/custom-events/)
-- [Python](/Python/quickstarts/custom-events)
-- Node 1st gen: not supported
-
-Learn how to trigger a function based on an event sent by an extension
-
-### Unit testing
-
-- [Test with Jest](/Node/test-functions-jest/)
-    - [Test with Jest and TypeScript](/Node/test-functions-jest-ts/)
-- [Test with Mocha](/Node/test-functions-mocha/)
-
-<a name="environment"></a>
-## Development Boilerplates
-
-The Firebase CLI generates sample code for Cloud Functions using JavaScript or TypeScript.
-
-### Server-side generated pages w/ Handlebars templating and user sessions
-
-- [Node (1st gen)](/Node-1st-gen/template-handlebars)
-
-This sample shows how to serve server-side generated HTML pages using the [HandlebarsJs](http://handlebarsjs.com/) templating system and serve user-specific content by always passing the Firebase ID token in a `__session` cookie.
-
-<a name="image"></a>
-## Image Processing
-
-Here are a few samples that show how you can process or analyze images using Cloud Functions.
-
-### Image Maker
-
-- [Node (1st gen)](/Node-1st-gen/image-maker)
-
-This sample demonstrates how to create various customized images such as sparkline or sphere charts through Cloud Functions and Hosting and serve it to the client.
-Uses an HTTP trigger.
-
-### Convert images after upload
-
-- [Node (1st gen)](/Node-1st-gen/convert-images)
-
-Demonstrates how to automatically convert images that are uploaded to Firebase Storage to JPEG using ImageMagick.
-Uses a Firebase Storage trigger.
-
-### Moderate offensive images
-
-- [Node (1st gen)](/Node-1st-gen/moderate-images/)
-
-Demonstrates how to automatically moderate offensive images that are uploaded to Firebase Storage by using the Google Cloud Vision API to detect offensive images and ImageMagick to blur these images.
-Uses a Firebase Storage trigger.
-
-### Extract image metadata
-
-- [Node (1st gen)](/Node-1st-gen/exif-images/)
-
-Demonstrates how to automatically extract image's metadata using ImageMagick for images that are uploaded to Firebase Storage.
-Uses a Firebase Storage trigger.
-
-### Task Queues: back up images from an API
-
-- [Node 2nd gen](/Node/taskqueues-backup-images/)
-- [Python](/Python/taskqueues-backup-images/)
-
-See how to use Task Queues to meter traffic to a rate-limited API.
-
-
-<a name="rtdb"></a>
-## Firebase Realtime Database Data Consistency
-
-These samples show how to implement automatic data consistency such as keeping a count of children, having a max amount of node childs, cleaning up old data etc...
-
-### LastModified Firebase Realtime Database tracking
-
-- [Node (1st gen)](/Node-1st-gen/lastmodified-tracking)
-
-Tracking when the Firebase Database (or a subset) was last modified.
-Uses a Realtime Database trigger.
-
-### Firebase Database child nodes count
-
-- [Node (1st gen)](/Node-1st-gen/child-count)
-
-Keeps track of the number of child nodes of a Firebase Database element allowing clients to filter or order results using the child count.
-This can be useful to keep track of the number of "likes" or "followers" of something shared through social media.
-Uses a Realtime Database trigger.
-
-### Limit number of child nodes
-
-- [Node (1st gen)](/Node-1st-gen/limit-children)
-
-Makes sure that the number of child nodes stays below a certain threshold. This can be useful to limit the number of lines of logs or chat history below a given number.
-Uses a Realtime Database trigger.
-
-### Removing old items from a list
-
-- [Node (1st gen)](/Node-1st-gen/delete-old-child-nodes)
-
-This sample shows how to remove child nodes older than 2 hours from a Firebase Database list. This can be useful for removing outdated items from a collection.
-Uses a Realtime Database trigger.
-
-<a name="other"></a>
-## Solve other common use cases
-
-### Send FCM notifications
-
-- [Node (1st gen)](/Node-1st-gen/fcm-notifications)
-
-This sample demonstrates how to send a Firebase Cloud Messaging (FCM) notification from a Realtime Database triggered Function when users get new followers. The sample also features a Web UI to experience the FCM notification.
-Uses a Realtime Database trigger.
-
-### Authenticated JSON API
-
-- [Node (1st gen)](/Node-1st-gen/authenticated-json-api)
-
-This sample shows how to authenticate access to a JSON API to only allow access to data for a specific Firebase user.
-Uses an HTTP trigger.
-
-### Authorized HTTP endpoint
-
-- [Node (1st gen)](/Node-1st-gen/authorized-https-endpoint)
-
-This sample shows how to restrict an HTTPS Function to only the Firebase users of your app.
-Only users who pass a valid Firebase ID token as a Bearer token in the `Authorization` header of the HTTP request or in a `__session` cookie are authorized to use the function.
-Checking the ID token is done with an ExpressJs middleware that also passes the decoded ID token in the Express request object.
-Uses an HTTP trigger.
-
-### Authorize with 3rd-party authentication providers
-
-[Okta](/Node-1st-gen/okta-auth), [LinkedIn](/Node-1st-gen/linkedin-auth), [Spotify](/Node-1st-gen/spotify-auth), or [Basic Auth](/Node-1st-gen/username-password-auth)
-
-Demonstrates how to authorize with a 3rd party sign-in mechanism, create a Firebase custom auth token, update the user's profile and authorize Firebase.
-Uses an HTTP trigger.
-
-### Post GitHub commits to Slack channel
-
-- [Node (1st gen)](/Node-1st-gen/github-to-slack)
-
-Demonstrates how to automatically post GitHub commits to a Slack channel using an HTTPS triggered Function.
-
-### Create and charge customers with [Stripe](/Node-1st-gen/stripe)
-
-Demonstrates how to integrate Firebase Auth and Cloud Firestore with Stripe via the Stripe Node.js library.
-
-### Text moderation
-
-- [Node (1st gen)](/Node-1st-gen/text-moderation)
-
-Demonstrates how to moderate user input text for bad words. This can be used to moderate usernames, chat or forum messages.
-Uses a Realtime Database trigger.
-
-### Email confirmation
-
-- [Node (1st gen)](/Node-1st-gen/email-confirmation)
-
-Sends email confirmation after users subscribed to a mailing list.
-Uses a Realtime Database trigger.
-
-### Automatic message translation
-
-- [Node (1st gen)](/Node-1st-gen/message-translation)
-
-Integrates the Google Translate API to perform automatic text translation across any number of languages. Language codes can be stored in Firebase for on the fly changes.
-Uses a Realtime Database trigger.
-
-### Automatic URL shortener
-
-- [Node (1st gen)](/Node-1st-gen/url-shortener)
-
-Integrates the Bit.ly API to shorten URLs automatically as they are added to the database.
-Uses a Realtime Database trigger.
-
-### Full-text search for [Realtime Database](/Node-1st-gen/fulltext-search) or [Firestore](/Node-1st-gen/fulltext-search-firestore)
-
-Enable full-text search on Firebase Database data or Firestore documents by using a hosted search service.
-Uses a Realtime Database or Firestore trigger.
-
-### User data cleanup
-
-This sample moved to [FirebaseExtended/user-data-protection](https://github.com/FirebaseExtended/user-data-protection), which is kept for reference and no longer maintained. To delete a user's data when they delete their account, use the [Delete User Data extension](https://extensions.dev/extensions/firebase/delete-user-data).
-
-### Export your data to a Google Spreadsheet
-
-- [Node (1st gen)](/Node-1st-gen/google-sheet-sync)
-
-This sample demonstrates how to sync new data written to a Firebase database to a Google Sheet. It includes a method for obtaining, storing, and using Oauth2 tokens for Google API access.
-Uses HTTPS triggers and Realtime Database triggers.
-
-### Export your data to Big Query
-
-- [Node (1st gen)](/Node-1st-gen/bigquery-import)
-
-Copies Firebase Database elements into BigQuery automatically. This can be useful for instance for further logs analysis.
-Uses a Realtime Database trigger.
-
-### Webhook upon Firebase Database writes
-
-- [Node (1st gen)](/Node-1st-gen/minimal-webhook)
-
-Writing to the Firebase Database triggers a request to a callback URL (a Webhook). The content of the modified Data is sent to the Webhook.
-Uses a Realtime Database trigger.
-
-### Send a survey when users update your app
-
-- [Node (1st gen)](/Node-1st-gen/survey-app-update)
-
-This sample shows how to send a survey to your users who have updated your app. App Update is detected using a Firebase Analytics event.
-Uses an Analytics trigger.
-
-### Send a coupon to user who have completed a purchase
-
-- [Node (1st gen)](/Node-1st-gen/coupon-on-purchase)
-
-This sample shows how to send a coupon to your users who have just purchased something. 10% off on your next purchase!
-Uses an Analytics trigger.
-
-### Delete inactive users accounts via cron
-
-- [Node (1st gen)](/Node-1st-gen/delete-unused-accounts-cron)
-
-Periodically deletes the accounts of users who have not signed in in the last month.
-Uses an HTTPS trigger.
-
-### Developer Motivator
-
-- [Node (1st gen)](/Node-1st-gen/developer-motivator)
-
-This sample demonstrates how to send a Firebase Cloud Messaging (FCM) notification to the developer device each time your app gains or loses a user.
-Uses an Analytics trigger.
-
-### Audio Files Conversion
-
-- [Node (1st gen)](/Node-1st-gen/ffmpeg-convert-audio)
-
-This sample uses ffmpeg / fluent-ffmpeg and automatically converts audio files that are uploaded to Cloud Storage to FLAC file format with mono-channel audio @ 16000hz.
-Uses a Storage trigger.
-
-### Presence for Firestore
-
-- [Node (1st gen)](/Node-1st-gen/presence-firestore)
-
-Build a simple online / offline status indicator for your users by leveraging Firestore and Realtime Database together.
-Uses a Realtime Database trigger.
-
-### Publish Models to Firebase ML
-
-- [Node (1st gen)](/Node-1st-gen/publish-model)
-
-Automatically publishes models to Firebase ML for each TensorFlow Lite file that is uploaded to Firebase Storage.
-
-### Get information about a YouTube channel
-
-- [Node (1st gen)](/Node-1st-gen/youtube)
-
-This sample shows how to query the Youtube Data API.
-Uses an HTTPS trigger.
-
-## Contributing
-
-We'd love that you contribute to the project. Before doing so please read our [Contributor guide](CONTRIBUTING.md).
-
-## License
-
-© Google, 2015-2026. Licensed under an [Apache-2](LICENSE) license.
-
-## Build Status
-
-[![Actions Status][gh-actions-badge]][gh-actions]
-
-[gh-actions]: https://github.com/firebase/functions-samples/actions
-[gh-actions-badge]: https://github.com/firebase/functions-samples/workflows/CI%20Tests/badge.svg
-
-
-## Personal fork security review
-
-This review branch refreshes the unmodified Node 8 snapshot from the maintained
-Firebase upstream at `0b79cb3ea689504a2b00c71032f01312b3390d6d`. Git comparison
-confirmed zero owner-specific commits and 551 missing upstream commits. The
-original Node-8 branch and complete history are preserved until this PR is
-reviewed and merged. No default-branch rename, deployment or account change
-is included. Upstream reorganizes and replaces examples; review that scope
-along with the security changes before merge.
-
-Use Node 22.24.0 for the first-generation/tooling path and Node 24.24.0 for
-second-generation validation. The exact pnpm tool is 10.34.6. Google Cloud
-controls the deployed runtime patches; repository validation does not establish
-that any cloud function uses a patched runtime. Do not deploy a sample or
-create cloud resources to prove a source change.
-
-Imported issue-closing and dependency-writing schedules are omitted. This fork
-uses the owner's existing weekly security sweep. No additional credentials or
-write-capable bot job is introduced. Upstream validation workflows are being
-replaced with reviewed, locked, hook-disabled hosted checks. The first gate
-uses whole public advisory databases and scans source read-only with kernel
-networking disabled. No sample code, credentials or source data is executed
-by that audit. A clean scan would cover only the formats it actually extracts;
-all newly introduced ecosystems and unresolved dependency trees need their own
-explicit validation before this broad refresh can be considered complete.
-
-The Node validation matrix uses exact Node 22.24.0 / 24.24.0 runtimes. Each
-workspace gets a clean frozen pnpm install with lifecycle and pnpmfile hooks
-disabled. Compilation and the reviewed offline tests then run in an unprivileged
-container with kernel networking disabled and no provider credential environment.
-The original online database test is not selected by the workspace test script.
-Dependency-consumer evidence supports parent upgrades before transitive overrides.
-This Node validation does not cover the newly added Dart/Python examples or prove
-that every cloud sample can be deployed. Those remain separate draft-PR gates.
+# Firebase first-generation function samples
+
+This historical personal fork started as the public Node 8 sample snapshot.
+The security refresh uses the maintained first-generation implementations from
+Firebase upstream commit `0b79cb3ea689504a2b00c71032f01312b3390d6d`.
+Git ancestry confirmed no owner-specific commits. Existing sample paths stay
+at the repository root where a maintained counterpart exists. Retired examples
+remain recoverable from the original `6db4e8f4c63f69f42e14879cee44c6106924b521`
+revision and Git history. No cloud function or stored record has been deleted.
+The historical default-branch name is not the runtime version.
+
+## Setup and validation
+
+Use Node 22.24.0 and pnpm 10.34.6. The root is one workspace. Use a clean,
+frozen install with lifecycle and pnpmfile hooks disabled:
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+pnpm run compile:samples
+pnpm run test:samples
+```
+
+The security sweep runs these commands only on disposable hosted runners.
+Compilation and reviewed offline tests run as an unprivileged process with
+kernel networking disabled and no provider credential environment. The online
+database test is not selected. Separate OSV and RetireJS checks cover supported
+lock formats and copied browser libraries. Whole public databases are downloaded
+before the read-only, network-disabled scan. No source or unknown dependency
+names are submitted to an online scanner.
+
+The two image examples use Node's standard promisified execFile API with the
+shell disabled. They no longer require the obsolete child-process-promise /
+cross-spawn chain. EXIF contents are not written to logs. Current Resend replaces
+its older bundled rendering graph; transitive override floors require real
+consumer tests and a clean audit. Provider use and external binaries still need
+separate verification before deployment.
+
+## Scope and deployment limits
+
+This refresh contains first-generation examples only. It does not add the
+upstream's unrelated new AI, second-generation, Dart or Python demonstrations.
+No imported issue-closing or dependency-writing schedule is enabled. The owner's
+existing weekly sweep handles recurring repository review.
+
+Examples are not production-ready applications. Before deploying an individual
+example, review its current provider setup, authentication, credentials, data
+handling, limits, costs, external program versions and recovery procedure.
+Repository tests do not establish a deployed runtime patch or prove that an
+existing function has been upgraded. Do not deploy the whole tree or create
+cloud resources to validate a source change. No deployment, billing-plan change,
+credential creation or live API use is part of this security work.
+
+## Maintained first-generation examples
+
+
+This folder contains examples for 1st gen functions. Note that 2nd gen functions are available and the recommended platform for Cloud Functions for Firebase.
+
+See a description of all samples in this folder in the [root README](../README.md).

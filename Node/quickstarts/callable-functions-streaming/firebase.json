@@ -1,8 +1,0 @@
-{
-  "functions": {
-    "codebase": "callable-functions"
-  },
-  "hosting": {
-    "public": "website"
-  }
-}

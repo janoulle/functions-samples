@@ -1,6 +1,0 @@
-targets:
-  $default:
-    sources:
-      - "bin/**"
-      - "lib/**"
-      - "$package$"
