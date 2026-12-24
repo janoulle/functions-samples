@@ -41,52 +41,32 @@ const basicAuthRequest = require('request');
  * If an error occurs log the details and return a 500 response.
  */
 exports.auth = functions.https.onRequest((req, res) => {
-  const handleError = (username, error) => {
-    console.error({User: username}, error);
+  const handleError = () => {
+    console.error('Authentication failed.');
     return res.sendStatus(500);
   };
-
-  const handleResponse = (username, status, body) => {
-    console.log({User: username}, {
-      Response: {
-        Status: status,
-        Body: body,
-      },
-    });
-    if (body) {
-      return res.status(200).json(body);
-    }
-    return res.sendStatus(status);
+  const handleResponse = (status, body) => {
+    console.log({event: 'demo-auth-response', status: status});
+    return body ? res.status(status).json(body) : res.sendStatus(status);
   };
-
-  let username = '';
   try {
     return cors(req, res, async () => {
-      // Authentication requests are POSTed, other requests are forbidden
-      if (req.method !== 'POST') {
-        return handleResponse(username, 403);
+      try {
+        if (req.method !== 'POST') return handleResponse(403);
+        const username = req.body && req.body.username;
+        const password = req.body && req.body.password;
+        if (typeof username !== 'string' || !username ||
+            typeof password !== 'string' || !password) return handleResponse(400);
+        const valid = await authenticate(username, password);
+        if (!valid) return handleResponse(401);
+        const firebaseToken = await admin.auth().createCustomToken(username);
+        return handleResponse(200, {token: firebaseToken});
+      } catch (error) {
+        return handleError();
       }
-      username = req.body.username;
-      if (!username) {
-        return handleResponse(username, 400);
-      }
-      const password = req.body.password;
-      if (!password) {
-        return handleResponse(username, 400);
-      }
-
-      // TODO(DEVELOPER): In production you'll need to update the `authenticate` function so that it authenticates with your own credentials system.
-      const valid = await authenticate(username, password)
-      if (!valid) {
-        return handleResponse(username, 401); // Invalid username/password
-      }
-
-      // On success return the Firebase Custom Auth Token.
-      const firebaseToken = await admin.auth().createCustomToken(username);
-      return handleResponse(username, 200, { token: firebaseToken });
     });
   } catch (error) {
-    return handleError(username, error);
+    return handleError();
   }
 });
 
@@ -98,12 +78,13 @@ exports.auth = functions.https.onRequest((req, res) => {
 function authenticate(username, password) {
   // For the purpose of this example use httpbin (https://httpbin.org) and send a basic authentication request.
   // (Only a password of `Testing123` will succeed)
-  const authEndpoint = `https://httpbin.org/basic-auth/${username}/Testing123`;
+  const authEndpoint = 'https://httpbin.org/basic-auth/' +
+      encodeURIComponent(username) + '/Testing123';
   const creds = {
-    auth: {
-      user: username,
-      pass: password,
-    },
+    auth: {user: username, pass: password},
+    followRedirect: false,
+    followAllRedirects: false,
+    maxRedirects: 0,
   };
   return new Promise((resolve, reject) => {
     basicAuthRequest(authEndpoint, creds, (error, response, body) => {

@@ -37,3 +37,18 @@ code {
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* Keep upload controls and metadata readable on narrow screens. */
+#demo-file {
+  max-width: 100%;
+}
+#demo-link {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .mdl-layout__header-row h3 {
+    font-size: 20px;
+    line-height: 28px;
+    background-position: left center;
+  }
+}

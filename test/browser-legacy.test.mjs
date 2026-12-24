@@ -1,0 +1,123 @@
+import vm from 'node:vm';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,mkdir} from 'node:fs/promises';
+import {resolve,extname} from 'node:path';
+import {createRequire} from 'node:module';
+const require=createRequire(resolve('tooling/browser/package.json'));
+const {firefox}=require('playwright');
+const origin='https://synthetic.invalid',root=resolve('.');
+const payload='<img src=x onerror="window.syntheticInjection=true">Synthetic café';
+const fixtureHtml=source=>source.replace(/<script\b[^>]*src=["'](?:https?:|\/\/|\/__\/firebase\/)[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*href=["']https?:[^>]*>/gi,'');
+for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},mobile:{width:390,height:844}})) {
+ for(const sample of ['image-maker','exif-images']) {
+  test(sample+' actual legacy page: '+layout,{timeout:90000},async t=>{
+   await mkdir('test-results',{recursive:true});
+   const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
+   const context=await browser.newContext({viewport,serviceWorkers:'block'});
+   const errors=[],warnings=[],blocked=[],requests=[];
+   await context.addInitScript(()=>{
+    const auth={currentUser:null,onAuthStateChanged(fn){window.authState=fn;fn(null);},signInAnonymously(){auth.currentUser={uid:'synthetic'};window.authState(auth.currentUser);return Promise.resolve();}};
+    window.firebase={auth:()=>auth,
+     storage:()=>({ref:path=>({put:()=>new Promise(resolve=>{
+      window.exifPath=path;
+      window.exifUploadDone=()=>resolve({ref:{getDownloadURL:async()=>window.exifNextUrl||'https://synthetic.invalid/fixture.png'}});
+     })})}),
+     database:()=>({ref:path=>({off(){window.exifListenerStopped=true;},on(event,fn){window.exifMetadataHandler=fn;window.exifKey=path;}})})
+    };
+   });
+   await context.routeWebSocket('**/*',socket=>socket.close());
+   await context.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==origin){blocked.push(url.origin);return route.abort('blockedbyclient');}
+    if(url.pathname.startsWith('/api/')) {
+     requests.push(url.pathname);
+     return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="blue"/></svg>'});
+    }
+    const relative=url.pathname.slice(1)||'index.html';
+    const file=resolve(root,sample,'public',relative);assert.ok(file.startsWith(resolve(root,sample,'public')+'/'));
+    let body=await readFile(file);
+    if(relative==='index.html')body=fixtureHtml(body.toString());
+    return route.fulfill({contentType:{'.html':'text/html','.js':'application/javascript','.css':'text/css','.png':'image/png'}[extname(relative)]||'application/octet-stream',body});
+   });
+   const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+   page.on('console',message=>{if(message.type()==='error')errors.push(message.text());if(message.type()==='warning')warnings.push(message.text());});
+   await page.goto(origin+'/index.html');assert.equal(new URL(page.url()).origin,origin);
+   assert.ok((await page.locator('body').innerText()).trim().length>10);assert.equal(await page.locator('nextjs-portal,vite-error-overlay').count(),0);
+   if(sample==='image-maker') {
+    assert.match(await page.title(),/Image Maker/i);
+    while(await page.locator('.raySection').count()<8)await page.getByRole('button',{name:'Add New Tracer',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Add New Tracer',exact:true}).isDisabled(),true);
+    await page.evaluate(()=>addTracer());assert.equal(await page.locator('.raySection').count(),8);
+    await page.getByText('Remove Last Tracer',{exact:true}).click();assert.equal(await page.getByRole('button',{name:'Add New Tracer',exact:true}).isDisabled(),false);
+    await page.evaluate(()=>generateTracers());await page.waitForFunction(()=>document.querySelector('#ray-png img')?.naturalWidth===80);
+    const count=requests.length;await page.locator('#sampleSeries').fill('not JSON');await page.evaluate(()=>generateSparkChart());
+    assert.ok((await page.locator('#spark-png').innerText()).includes('4,096'));assert.equal(requests.length,count);
+    await page.locator('#sampleSeries').fill('[0,2,4]');await page.evaluate(()=>generateSparkChart());await page.waitForFunction(()=>document.querySelector('#spark-png img')?.naturalWidth===80);
+    await page.evaluate(()=>generateClock());await page.waitForFunction(()=>document.querySelector('#clock-png img')?.naturalWidth===80);
+    assert.equal(await page.locator('#clock-png .loading').count(),0);
+    assert.equal(await page.evaluate(()=>{try{updateImage('clock','https://external.invalid/unsafe');return false;}catch{return true;}}),true);
+   } else {
+    assert.equal(await page.title(),'Image Metadata Extractor');
+    await page.waitForFunction(()=>!!window.demo&&!document.querySelector('#demo-file').disabled);
+    const filename='<img src=x onerror=syntheticInjection=true>.png';
+    await page.locator('#demo-file').setInputFiles({name:filename,mimeType:'image/png',buffer:Buffer.from('synthetic bytes')});
+    assert.equal(await page.locator('#demo-file').isDisabled(),true);await page.evaluate(()=>window.exifUploadDone());
+    await page.waitForFunction(()=>document.querySelector('#demo-link a')&&!document.querySelector('#demo-file').disabled);
+    assert.ok((await page.locator('#demo-link a').innerText()).endsWith('/'+filename));assert.equal(await page.locator('#demo-link a').getAttribute('href'),origin+'/fixture.png');
+    await page.evaluate(value=>window.exifMetadataHandler({val:()=>({description:value})}),payload);
+    assert.ok((await page.locator('#demo-metadata').innerText()).includes('Synthetic café'));assert.equal(await page.locator('#demo-link img,#demo-metadata img').count(),0);
+    assert.equal(await page.evaluate(()=>window.exifKey),await page.evaluate(()=>window.exifPath.replace(/\./g,'*')));
+    await page.screenshot({path:'test-results/exif-text-'+layout+'.png',fullPage:true});
+    await page.evaluate(()=>{window.exifNextUrl='javascript:window.syntheticInjection=true';});
+    await page.locator('#demo-file').setInputFiles({name:'rejected.png',mimeType:'image/png',buffer:Buffer.from('synthetic bytes')});
+    assert.equal(await page.locator('#demo-file').isDisabled(),true);assert.equal(await page.evaluate(()=>window.exifListenerStopped),true);
+    await page.evaluate(()=>window.exifUploadDone());
+    await page.waitForFunction(()=>document.querySelector('#demo-link').textContent==='Upload failed. Please try again.'&&!document.querySelector('#demo-file').disabled);
+    assert.equal(await page.locator('#demo-link a').count(),0);assert.deepEqual(errors,['Upload failed.']);errors.length=0;
+    await page.evaluate(()=>{window.exifNextUrl='https://synthetic.invalid/fixture.png';});
+    await page.locator('#demo-file').setInputFiles({name:'recovered.png',mimeType:'image/png',buffer:Buffer.from('synthetic bytes')});
+    await page.evaluate(()=>window.exifUploadDone());await page.waitForFunction(()=>document.querySelector('#demo-link a')&&!document.querySelector('#demo-file').disabled);
+    assert.ok((await page.locator('#demo-link a').innerText()).endsWith('/recovered.png'));
+    const heading=await page.locator('h3').evaluate(el=>({right:el.getBoundingClientRect().right,width:innerWidth}));assert.ok(heading.right<=heading.width);
+   }
+   assert.equal(await page.evaluate(()=>!!window.syntheticInjection),false);assert.deepEqual(errors,[]);assert.deepEqual(warnings,[]);assert.deepEqual(blocked,[]);
+   const width=await page.locator('.mdl-layout__content').evaluate(el=>({scroll:el.scrollWidth,client:el.clientWidth}));assert.ok(width.scroll<=width.client+1);
+   await page.locator('.mdl-layout__content').evaluate(el=>{el.scrollTop=0;});await page.screenshot({path:'test-results/'+sample+'-'+layout+'.png',fullPage:true});
+   t.diagnostic('Actual tracked HTML/JS and local styles; Firebase and image transports are synthetic. No real photo, account, native image processing or deployment.');
+  });
+ }
+}
+
+for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},mobile:{width:390,height:844}})) {
+ test('date response MIME prevents browser markup execution: '+layout,{timeout:90000},async t=>{
+  const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
+  const context=await browser.newContext({viewport,serviceWorkers:'block'});
+  await context.routeWebSocket('**/*',socket=>socket.close());
+  const value='<svg onload="window.dateInjected=true"></svg>synthetic date';
+  const modules={'firebase-functions':{https:{onRequest:fn=>fn}},cors:()=>((req,res,next)=>next()),moment:()=>({format:()=>value})};
+  const exports={};
+  vm.runInNewContext(await readFile('quickstarts/time-server/functions/index.js','utf8'),{
+   exports,console:{log(){}},require:name=>{assert.ok(Object.hasOwn(modules,name));return modules[name];},
+  },{filename:'quickstarts/time-server/functions/index.js',timeout:1000});
+  const errors=[];
+  await context.route('**/*',async route=>{
+   const url=new URL(route.request().url());assert.equal(url.origin,origin);
+   if(url.pathname==='/baseline')return route.fulfill({contentType:'text/html',body:value});
+   const response={statusCode:200,headers:{},body:null,
+    setHeader(name,value){this.headers[name.toLowerCase()]=value;},
+    status(code){this.statusCode=code;return this;},
+    send(body){this.body=body;return this;},
+   };
+   exports.date({method:'GET',query:{format:'['+value+']'},body:{}},response);
+   await route.fulfill({status:response.statusCode,headers:response.headers,body:response.body});
+  });
+  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(origin+'/baseline');await page.waitForFunction(()=>window.dateInjected===true);
+  await page.goto(origin+'/date?format=synthetic');assert.equal(await page.locator('svg').count(),0);
+  assert.notEqual(await page.evaluate(()=>window.dateInjected),true);
+  assert.equal(await page.locator('body').innerText(),value);assert.deepEqual(errors,[]);
+  await page.screenshot({path:'test-results/date-plain-text-'+layout+'.png',fullPage:true});
+  t.diagnostic('Actual date handler; formatter/CORS transport mocked. A synthetic HTML positive control executes, while the same value stays plain text with the real handler headers.');
+ });
+}

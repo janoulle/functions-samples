@@ -46,6 +46,8 @@ const cors = require('cors')({
  */
 // [START trigger]
 exports.date = functions.https.onRequest((req, res) => {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   // [END trigger]
   // [START sendError]
   // Forbidding PUT requests.
@@ -65,12 +67,15 @@ exports.date = functions.https.onRequest((req, res) => {
     // Reading date format from request body query parameter
     if (!format) {
       // [START readBodyParam]
-      format = req.body.format;
+      format = req.body && req.body.format;
       // [END readBodyParam]
     }
     // [START sendResponse]
+    if (format !== undefined && typeof format !== 'string') {
+      return res.status(400).send('Invalid format.');
+    }
     const formattedDate = moment().format(format);
-    console.log('Sending Formatted date:', formattedDate);
+    console.log('Sending formatted date.');
     res.status(200).send(formattedDate);
     // [END sendResponse]
   });
