@@ -24,7 +24,8 @@ function loadAuth({status=200, failure=false}={}) {
  return {handler:exports.auth,calls};
 }
 function response() {
- return {statusCode:null,body:null,contentType:null,
+ return {statusCode:null,body:null,contentType:null,headers:{},
+  set(name,value){this.headers[name]=value;return this;},
   status(code){this.statusCode=code;return this;},
   sendStatus(code){this.statusCode=code;return this;},
   json(body){this.body=body;return this;},
@@ -92,6 +93,7 @@ test('OAuth callback returns plain text without provider details or reflected ma
  await exports.oauthcallback({query:{code:'synthetic-code'}},res);
  assert.equal(calls.tokenRequests,1);assert.equal(res.statusCode,400);
  assert.equal(res.contentType,'text/plain');assert.equal(res.body,'Authorization failed.');
+ assert.equal(res.headers['Cache-Control'],'private, max-age=0, s-maxage=0');
  assert.ok(!JSON.stringify(calls.logs).includes('synthetic-sensitive-oauth-detail'));
 });
 test('Sheets update failures do not propagate credential-bearing provider errors',async()=>{
