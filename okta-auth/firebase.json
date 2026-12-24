@@ -1,0 +1,19 @@
+{
+  "functions": {
+    "codebase": "okta-auth",
+    "predeploy": [
+      "node setup.js -d"
+    ]
+  },
+  "hosting": {
+    "public": "public",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "predeploy": [
+      "node setup.js -d"
+    ]
+  }
+}

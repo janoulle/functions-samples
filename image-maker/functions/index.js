@@ -14,57 +14,66 @@
  * limitations under the License.
  */
 
-const functions = require('firebase-functions');
-const app = require('express')();
-const Canvas = require('canvas-prebuilt');
-const _ = require('lodash');
+const functions = require("firebase-functions/v1");
+const app = require("express")();
+const {Canvas} = require("canvas");
+const clock = require("./clock");
+const spark = require("./sparkline");
+const ray = require("./ray");
 
-const clock = require('./clock');
-const spark = require('./sparkline');
-const ray = require('./ray');
+// Keep parsing with the standard JSON implementation. Bound work before
+// native canvas allocation; the service still needs deployment abuse controls.
+function numericArray(value) {
+  if (typeof value !== "string" || value.length > 65536) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) && parsed.every(Number.isFinite) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
-app.get('/api/ray', (req, res) => {
-  const tracers = JSON.parse(req.query.tracers);
-  if (!_.isArray(tracers) ||
-    !_.every(tracers, (depth) => typeof depth === 'number')) {
-    // invalid format
-    res.status(422);
-    res.end();
+app.get("/api/ray", (req, res) => {
+  const tracers = numericArray(req.query.tracers);
+  if (!tracers || tracers.length < 1 || tracers.length > 8 ||
+      !tracers.every((depth) => Number.isInteger(depth) && depth >= 1 && depth <= 27)) {
+    return res.status(422).end();
   }
   const canvas = new Canvas(243 * tracers.length, 243);
-  const ctx = canvas.getContext('2d');
-  for (let i=0; i<tracers.length; i++) {
-    ray(Math.round(27/tracers[i]), 81, ctx, {x: 243, y: 0});
+  const ctx = canvas.getContext("2d");
+  for (let i = 0; i < tracers.length; i++) {
+    ray(Math.round(27 / tracers[i]), 81, ctx, {x: 243, y: 0});
   }
-  res.set('Cache-Control', 'public, max-age=60, s-maxage=31536000');
-  res.writeHead(200, {'Content-Type': 'image/png'});
-  canvas.pngStream().pipe(res);
+  res.set("Cache-Control", "public, max-age=60, s-maxage=31536000");
+  res.writeHead(200, {"Content-Type": "image/png"});
+  canvas.createPNGStream().pipe(res);
 });
 
-app.get('/api/clock', (req, res) => {
+app.get("/api/clock", (req, res) => {
   const colorOpts = req.query;
   const canvas = new Canvas(320, 320);
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext("2d");
   clock(ctx, colorOpts);
-  res.set('Cache-Control', 'public, max-age=60, s-maxage=31536000');
-  res.writeHead(200, {'Content-Type': 'image/png'});
-  canvas.pngStream().pipe(res);
+  res.set("Cache-Control", "public, max-age=60, s-maxage=31536000");
+  res.writeHead(200, {"Content-Type": "image/png"});
+  canvas.createPNGStream().pipe(res);
 });
 
-app.get('/api/spark', (req, res) => {
-  const dataSeries = JSON.parse(req.query.series);
+app.get("/api/spark", (req, res) => {
+  const dataSeries = numericArray(req.query.series);
   const colorOpts = req.query.colorOpts || {};
-  if (!_.isArray(dataSeries) || !_.every(dataSeries, (num) => typeof num === 'number')) {
-    // invalid format
-    res.status(422);
-    res.end();
+  if (!dataSeries || dataSeries.length < 1 || dataSeries.length > 4096 ||
+      !dataSeries.every((number) => Math.abs(number) <= 1e12)) {
+    return res.status(422).end();
   }
   const canvas = new Canvas(320, 100);
-  let ctx = canvas.getContext('2d');
+  let ctx = canvas.getContext("2d");
   spark(ctx, dataSeries, colorOpts);
-  res.set('Cache-Control', 'public, max-age=60, s-maxage=31536000');
-  res.writeHead(200, {'Content-Type': 'image/png'});
-  canvas.pngStream().pipe(res);
+  res.set("Cache-Control", "public, max-age=60, s-maxage=31536000");
+  res.writeHead(200, {"Content-Type": "image/png"});
+  canvas.createPNGStream().pipe(res);
 });
 
 exports.app = functions.https.onRequest(app);

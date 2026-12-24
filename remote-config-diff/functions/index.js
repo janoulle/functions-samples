@@ -1,17 +1,33 @@
-const functions = require('firebase-functions');
-const admin = require('firebase-admin');
-const rp = require('request-promise');
-const jsonDiff = require('json-diff');
+/**
+ * Copyright 2023 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 
-admin.initializeApp();
+const functions = require("firebase-functions/v1");
+const {initializeApp, applicationDefault} = require("firebase-admin/app");
+const jsonDiff = require("json-diff");
+
+initializeApp();
 
 // [START remote_config_function]
-exports.showConfigDiff = functions.remoteConfig.onUpdate(versionMetadata => {
-  return admin.credential.applicationDefault().getAccessToken()
-    .then(accessTokenObj => {
+exports.showConfigDiff = functions.remoteConfig.onUpdate((versionMetadata) => {
+  return applicationDefault()
+    .getAccessToken()
+    .then((accessTokenObj) => {
       return accessTokenObj.access_token;
     })
-    .then(accessToken => {
+    .then((accessToken) => {
       const currentVersion = versionMetadata.versionNumber;
       const templatePromises = [];
       templatePromises.push(getTemplate(currentVersion, accessToken));
@@ -19,37 +35,33 @@ exports.showConfigDiff = functions.remoteConfig.onUpdate(versionMetadata => {
 
       return Promise.all(templatePromises);
     })
-    .then(results => {
+    .then((results) => {
       const currentTemplate = results[0];
       const previousTemplate = results[1];
 
       const diff = jsonDiff.diffString(previousTemplate, currentTemplate);
 
-      console.log(diff);
+      functions.logger.log(diff);
 
       return null;
-    }).catch(error => {
-      console.error(error);
+    })
+    .catch((error) => {
+      functions.logger.error(error);
       return null;
     });
 });
 // [END remote_config_function]
 
-function getTemplate(version, accessToken) {
-  const options = {
-    uri: 'https://firebaseremoteconfig.googleapis.com/v1/projects/remote-config-function/remoteConfig',
-    qs: {
-      versionNumber: version
+async function getTemplate(version, accessToken) {
+  const params = new URLSearchParams();
+  params.append("versionNumber", version);
+  const response = await fetch(
+    "https://firebaseremoteconfig.googleapis.com/v1/projects/remote-config-function/remoteConfig",
+    {
+      method: "POST",
+      body: params,
+      headers: {Authorization: "Bearer " + accessToken},
     },
-    headers: {
-        Authorization: 'Bearer ' + accessToken
-    },
-    json: true // Automatically parses the JSON string in the response
-  };
-  return rp(options).then(resp => {
-    return Promise.resolve(resp);
-  }).catch(err => {
-    console.error(err);
-    return Promise.resolve(null);
-  });
+  );
+  return response.json();
 }

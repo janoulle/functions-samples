@@ -10,38 +10,73 @@
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for t`he specific language governing permissions and
+ * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-'use strict';
+"use strict";
 
-const functions = require('firebase-functions');
-const admin = require('firebase-admin');
-admin.initializeApp();
-const mkdirp = require('mkdirp-promise');
-const vision = require('@google-cloud/vision')();
-const spawn = require('child-process-promise').spawn;
-const path = require('path');
-const os = require('os');
-const fs = require('fs');
+// Firebase setup
+const functions = require("firebase-functions/v1");
+const {initializeApp} = require("firebase-admin/app");
+const {getStorage} = require("firebase-admin/storage");
+initializeApp();
+
+// Node.js core modules
+const fs = require("fs");
+const mkdirp = fs.promises.mkdir;
+const {promisify} = require("util");
+const execFile = promisify(require("child_process").execFile);
+const path = require("path");
+const os = require("os");
+
+// Vision API
+const vision = require("@google-cloud/vision");
+
+// Where we'll save blurred images
+const BLURRED_FOLDER = "blurred";
 
 /**
  * When an image is uploaded we check if it is flagged as Adult or Violence by the Cloud Vision
  * API and if it is we blur it using ImageMagick.
  */
-exports.blurOffensiveImages = functions.storage.object().onFinalize(async (object) => {
-  const file = admin.storage().bucket(object.bucket).file(object.name);
+exports.blurOffensiveImages = functions.storage
+  .object()
+  .onFinalize(async (object) => {
+    // Ignore things we've already blurred
+    if (object.name.startsWith(`${BLURRED_FOLDER}/`)) {
+      functions.logger.log(
+        `Ignoring upload "${object.name}" because it was already blurred.`,
+      );
+      return null;
+    }
 
-  // Check the image content using the Cloud Vision API.
-  const data = await vision.detectSafeSearch(file);
-  const safeSearch = data[0];
-  console.log('SafeSearch results on image', safeSearch);
+    // Check the image content using the Cloud Vision API.
+    const visionClient = new vision.ImageAnnotatorClient();
+    const data = await visionClient.safeSearchDetection(
+      `gs://${object.bucket}/${object.name}`,
+    );
+    const safeSearchResult = data[0].safeSearchAnnotation;
+    functions.logger.log(
+      `SafeSearch results on image "${object.name}"`,
+      safeSearchResult,
+    );
 
-  if (safeSearch.adult || safeSearch.violence) {
-    return blurImage(object.name, object.bucket, object.metadata);
-  }
-  return null;
-});
+    // Tune these detection likelihoods to suit your app.
+    // The current settings show the most strict configuration
+    // Available likelihoods are defined in https://cloud.google.com/vision/docs/reference/rest/v1/AnnotateImageResponse#likelihood
+    if (
+      safeSearchResult.adult !== "VERY_UNLIKELY" ||
+      safeSearchResult.spoof !== "VERY_UNLIKELY" ||
+      safeSearchResult.medical !== "VERY_UNLIKELY" ||
+      safeSearchResult.violence !== "VERY_UNLIKELY" ||
+      safeSearchResult.racy !== "VERY_UNLIKELY"
+    ) {
+      functions.logger.log("Offensive image found. Blurring.");
+      return blurImage(object.name, object.bucket, object.metadata);
+    }
+
+    return null;
+  });
 
 /**
  * Blurs the given image located in the given bucket using ImageMagick.
@@ -49,23 +84,35 @@ exports.blurOffensiveImages = functions.storage.object().onFinalize(async (objec
 async function blurImage(filePath, bucketName, metadata) {
   const tempLocalFile = path.join(os.tmpdir(), filePath);
   const tempLocalDir = path.dirname(tempLocalFile);
-  const bucket = admin.storage().bucket(bucketName);
+  const bucket = getStorage().bucket(bucketName);
 
   // Create the temp directory where the storage file will be downloaded.
-  await mkdirp(tempLocalDir);
-  console.log('Temporary directory has been created', tempLocalDir);
+  await mkdirp(tempLocalDir, {recursive: true});
+  functions.logger.log("Temporary directory has been created", tempLocalDir);
+
   // Download file from bucket.
   await bucket.file(filePath).download({destination: tempLocalFile});
-  console.log('The file has been downloaded to', tempLocalFile);
+  functions.logger.log("The file has been downloaded to", tempLocalFile);
+
   // Blur the image using ImageMagick.
-  await spawn('convert', [tempLocalFile, '-channel', 'RGBA', '-blur', '0x8', tempLocalFile]);
-  console.log('Blurred image created at', tempLocalFile);
+  await execFile("convert", [
+    tempLocalFile,
+    "-channel",
+    "RGBA",
+    "-blur",
+    "0x8",
+    tempLocalFile,
+  ]);
+  functions.logger.log("Blurred image created at", tempLocalFile);
+
   // Uploading the Blurred image.
   await bucket.upload(tempLocalFile, {
-    destination: filePath,
+    destination: `${BLURRED_FOLDER}/${filePath}`,
     metadata: {metadata: metadata}, // Keeping custom metadata.
   });
-  console.log('Blurred image uploaded to Storage at', filePath);
+  functions.logger.log("Blurred image uploaded to Storage at", filePath);
+
+  // Clean up the local file
   fs.unlinkSync(tempLocalFile);
-  console.log('Deleted local file', filePath);
+  functions.logger.log("Deleted local file", filePath);
 }

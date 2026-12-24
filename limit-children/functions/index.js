@@ -13,18 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-'use strict';
+"use strict";
 
-const functions = require('firebase-functions');
+const functions = require("firebase-functions/v1");
 
 // Max number of lines of the chat history.
 const MAX_LOG_COUNT = 5;
 
 // Removes siblings of the node that element that triggered the function if there are more than MAX_LOG_COUNT.
 // In this example we'll keep the max number of chat message history to MAX_LOG_COUNT.
-exports.truncate = functions.database.ref('/chat/{messageid}').onWrite(async (change) => {
-  const parentRef = change.after.ref.parent;
-  const snapshot = await parentRef.once('value');
+exports.truncate = functions.database.ref("/chat").onWrite((change) => {
+  const parentRef = change.after.ref;
+  const snapshot = change.after;
+
   if (snapshot.numChildren() >= MAX_LOG_COUNT) {
     let childCount = 0;
     const updates = {};

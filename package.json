@@ -5,13 +5,30 @@
   "author": "Firebase (https://firebase.google.com/)",
   "license": "Apache-2.0",
   "scripts": {
-    "test": "echo 'Linting...' && lerna run lint && echo 'Testing...' && lerna run ci-test"
+    "compile:samples": "pnpm --recursive --workspace-concurrency=1 run compile",
+    "test:samples": "pnpm --recursive --workspace-concurrency=1 run test",
+    "test:security": "node --test test/security/*.test.cjs",
+    "lint": "oxlint --deny-warnings .",
+    "format-check": "oxfmt --check --no-error-on-unmatched-pattern \"**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}\""
   },
   "devDependencies": {
-    "eslint": "^4.17.0",
-    "eslint-plugin-promise": "^3.8.0",
-    "lerna": "^2.8.0",
-    "tslint": "^5.11.0",
-    "typescript": "^3.0.1"
-  }
+    "@types/node": "^22.20.5",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "pnpm": "10.34.6",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22.24.0 <23"
+  },
+  "pnpm": {
+    "peerDependencyRules": {
+      "ignoreMissing": [
+        "@firebase/app-compat",
+        "@firebase/app-types"
+      ]
+    }
+  },
+  "packageManager": "pnpm@10.34.6",
+  "private": true
 }

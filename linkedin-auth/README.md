@@ -15,12 +15,13 @@ Create and provide a Service Account's credentials:
 
 Create and setup your LinkedIn app:
  1. Create a LinkedIn app in the [LinkedIn Developers website](https://www.linkedin.com/developer/apps/).
- 1. Add the URL `https://<application-id>.firebaseapp.com/popup.html` to the
+ 1. Add the URL `https://<project-id>.firebaseapp.com/popup.html` to the
     **OAuth 2.0** > **Authorized Redirect URLs** of your LinkedIn app.
  1. Copy the **Client ID** and **Client Secret** of your LinkedIn app and use them to set the `linkedin.client_id` and `linkedin.client_secret` Google Cloud environment variables. For this use:
 
     ```bash
-    firebase functions:config:set linkedin.client_id="yourClientID" linkedin.client_secret="yourClientSecret"
+    firebase functions:secrets:set LINKEDIN_CLIENT_ID
+    firebase functions:secrets:set LINKEDIN_CLIENT_SECRET
     ```
 
  > Make sure the LinkedIn Client Secret is always kept secret. For instance do not save this in your version control system.
@@ -42,10 +43,10 @@ The website should display your name, email and profile pic from LinkedIn. At th
 
 When clicking the **Sign in with LinkedIn** button a popup is shown which redirects users to the `redirect` Function URL.
 
-The `redirect` Function then redirects the user to the LinkedIn OAuth 2.0 consent screen where (the first time only) the user will have to grant approval. Also the `state` cookie is set on the client with the value of the `state` URL query parameter to check against later on.
+The `redirect` Function then redirects the user to the LinkedIn OAuth 2.0 consent screen where (the first time only) the user will have to grant approval. Also the `__session` cookie is set on the client with the value of the `state` URL query parameter to check against later on. Firebase Hosting forwards only the `__session` cookie to functions, so the sample uses that name.
 
 After the user has granted approval he is redirected back to the `./popup.html` page along with an OAuth 2.0 Auth Code as a URL parameter. This Auth code is then sent to the `token` Function using a JSONP Request. The `token` function then:
- - Checks that the value of the `state` URL query parameter is the same as the one in the `state` cookie.
+ - Checks that the value of the `state` URL query parameter is the same as the one in the `__session` cookie.
  - Exchanges the auth code for an access token using the LinkedIn app credentials.
  - Fetches the user identity using the LinkedIn API.
  - Mints a Custom Auth token (which is why we need Service Accounts Credentials).

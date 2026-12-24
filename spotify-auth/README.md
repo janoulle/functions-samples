@@ -7,7 +7,7 @@ This sample shows how to authenticate using Spotify Sign-In on Firebase. In this
 
 Create and setup the Firebase project:
  1. Create a Firebase project using the [Firebase Developer Console](https://console.firebase.google.com).
- 1. Enable Billing on your Firebase project by switching to the **Blaze** or **Flame** plan, this is currently needed to be able to perform HTTP requests to external services from a Cloud Function. See the [pricing](https://firebase.google.com/pricing/) page for more details.
+ 1. Enable Billing on your Firebase project by switching to the **Blaze** plan, this is currently needed to be able to perform HTTP requests to external services from a Cloud Function. See the [pricing](https://firebase.google.com/pricing/) page for more details.
 
 Create and provide a Service Account's credentials:
  1. Create a Service Accounts file as described in the [Server SDK setup instructions](https://firebase.google.com/docs/server/setup#add_firebase_to_your_app).
@@ -15,12 +15,13 @@ Create and provide a Service Account's credentials:
 
 Create and setup your Spotify app:
  1. Create a Spotify app in the [Spotify Developers website](https://developer.spotify.com/my-applications/).
- 1. Add the URL `https://<application-id>.firebaseapp.com/popup.html` to the
+ 1. Add the URL `https://<project-id>.firebaseapp.com/popup.html` to the
     **Redirect URIs** of your Spotify app.
  1. Copy the **Client ID** and **Client Secret** of your Spotify app and use them to set the `spotify.client_id` and `spotify.client_secret` Google Cloud environment variables. For this use:
 
     ```bash
-    firebase functions:config:set spotify.client_id="yourClientID" spotify.client_secret="yourClientSecret"
+    firebase functions:secrets:set SPOTIFY_CLIENT_ID
+    firebase functions:secrets:set SPOTIFY_CLIENT_SECRET
     ```
 
  > Make sure the Spotify Client Secret is always kept secret. For instance do not save this in your version control system.
@@ -42,10 +43,10 @@ The website should display your display name, email and profile pic from Spotify
 
 When clicking the **Sign in with Spotify** button a popup is shown which redirects users to the `redirect` Function URL.
 
-The `redirect` Function then redirects the user to the Spotify OAuth 2.0 consent screen where (the first time only) the user will have to grant approval. Also the `state` cookie is set on the client with the value of the `state` URL query parameter to check against later on.
+The `redirect` Function then redirects the user to the Spotify OAuth 2.0 consent screen where (the first time only) the user will have to grant approval. Also the `__session` cookie is set on the client with the value of the `state` URL query parameter to check against later on. Firebase Hosting forwards only the `__session` cookie to functions, so the sample uses that name.
 
 After the user has granted approval he is redirected back to the `./popup.html` page along with an OAuth 2.0 Auth Code as a URL parameter. This Auth code is then sent to the `token` Function using a JSONP Request. The `token` function then:
- - Checks that the value of the `state` URL query parameter is the same as the one in the `state` cookie.
+ - Checks that the value of the `state` URL query parameter is the same as the one in the `__session` cookie.
  - Exchanges the auth code for an access token using the Spotify app credentials.
  - Fetches the user identity using the Spotify API.
  - Mints a Custom Auth token (which is why we need Service Accounts Credentials).

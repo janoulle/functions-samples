@@ -13,51 +13,55 @@
  * See the License for t`he specific language governing permissions and
  * limitations under the License.
  */
-'use strict';
+"use strict";
 
-const functions = require('firebase-functions');
-const fs = require('fs');
-const crypto = require('crypto');
-const path = require('path');
-const os = require('os');
+const functions = require("firebase-functions/v1");
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
 
-const admin = require('firebase-admin');
-admin.initializeApp();
-const gcs = require('@google-cloud/storage')();
-const spawn = require('child-process-promise').spawn;
+const {initializeApp} = require("firebase-admin/app");
+const {getDatabase} = require("firebase-admin/database");
+initializeApp();
+const {Storage} = require("@google-cloud/storage");
+const {execFile} = require("node:child_process");
+const {promisify} = require("node:util");
+const runFile = promisify(execFile);
+
+const gcs = new Storage();
 
 /**
  * When an image is uploaded in the Storage bucket the information and metadata of the image (the
  * output of ImageMagick's `identify -verbose`) is saved in the Realtime Database.
  */
 exports.metadata = functions.storage.object().onFinalize(async (object) => {
-  const filePath = object.name;
-
-  // Create random filename with same extension as uploaded file.
-  const randomFileName = crypto.randomBytes(20).toString('hex') + path.extname(filePath);
-  const tempLocalFile = path.join(os.tmpdir(), randomFileName);
-
-  // Exit if this is triggered on a file that is not an image.
-  if (!object.contentType.startsWith('image/')) {
-    console.log('This is not an image.');
+  if (typeof object.name !== "string" ||
+      typeof object.contentType !== "string" ||
+      !object.contentType.startsWith("image/")) {
+    functions.logger.log("Image metadata extraction skipped.");
     return null;
   }
-
-  let metadata;
-  // Download file from bucket.
-  const bucket = gcs.bucket(object.bucket);
-  await bucket.file(filePath).download({destination: tempLocalFile});
-  // Get Metadata from image.
-  const result = await spawn('identify', ['-verbose', tempLocalFile], {capture: ['stdout', 'stderr']});
-  // Save metadata to realtime datastore.
-  metadata = imageMagickOutputToObject(result.stdout);
-  const safeKey = makeKeyFirebaseCompatible(filePath);
-  await admin.database().ref(safeKey).set(metadata);
-  console.log('Wrote to:', filePath, 'data:', metadata);
-  // Cleanup temp directory after metadata is extracted
-  // Remove the file from temp directory
-  await fs.unlinkSync(tempLocalFile)
-  return console.log('cleanup successful!');
+  const filePath = object.name;
+  const suffix = path.posix.extname(filePath);
+  const extension = /^\.[a-zA-Z0-9]{1,10}$/.test(suffix) ? suffix : "";
+  const temporary = await fs.promises.mkdtemp(path.join(os.tmpdir(), "firebase-exif-"));
+  const tempLocalFile = path.join(temporary, "input" + extension);
+  let stage = "download";
+  try {
+    await gcs.bucket(object.bucket).file(filePath).download({destination: tempLocalFile});
+    stage = "extraction";
+    const result = await runFile("identify", ["-verbose", tempLocalFile], {shell: false, encoding: "utf8"});
+    stage = "parsing";
+    const metadata = imageMagickOutputToObject(result.stdout);
+    stage = "storage";
+    await getDatabase().ref(makeKeyFirebaseCompatible(filePath)).set(metadata);
+    functions.logger.log("Image metadata saved.");
+    return null;
+  } catch {
+    throw new Error("Image metadata processing failed at " + stage + ".");
+  } finally {
+    await fs.promises.rm(temporary, {recursive: true, force: true});
+  }
 });
 
 /**
@@ -70,23 +74,33 @@ function imageMagickOutputToObject(output) {
   lines.forEach((line, index) => {
     const currentIdent = line.search(/\S/);
     line = line.trim();
-    if (line.endsWith(':')) {
-      lines[index] = makeKeyFirebaseCompatible(`"${line.replace(':', '":{')}`);
+    if (line.endsWith(":")) {
+      lines[index] = JSON.stringify(makeKeyFirebaseCompatible(line.slice(0, -1))) + ":{";
     } else {
-      const split = line.replace('"', '\\"').split(': ');
-      split[0] = makeKeyFirebaseCompatible(split[0]);
-      lines[index] = `"${split.join('":"')}",`;
+      const separator = line.indexOf(": ");
+      if (separator < 1) {
+        throw new Error("Invalid metadata entry");
+      }
+      const key = makeKeyFirebaseCompatible(line.slice(0, separator));
+      const value = line.slice(separator + 2);
+      lines[index] = JSON.stringify(key) + ":" + JSON.stringify(value) + ",";
     }
     if (currentIdent < previousLineIndent) {
-      lines[index - 1] = lines[index - 1].substring(0, lines[index - 1].length - 1);
-      lines[index] = new Array(1 + (previousLineIndent - currentIdent) / 2).join('}') + ',' + lines[index];
+      lines[index - 1] = lines[index - 1].substring(
+        0,
+        lines[index - 1].length - 1,
+      );
+      lines[index] =
+        "}".repeat((previousLineIndent - currentIdent) / 2) +
+        "," +
+        lines[index];
     }
     previousLineIndent = currentIdent;
   });
-  output = lines.join('');
-  output = '{' + output.substring(0, output.length - 1) + '}'; // remove trailing comma.
+  output = lines.join("");
+  output = "{" + output.substring(0, output.length - 1) + "}"; // remove trailing comma.
   output = JSON.parse(output);
-  console.log('Metadata extracted from image', output);
+  functions.logger.log("Image metadata extracted.");
   return output;
 }
 
@@ -95,5 +109,5 @@ function imageMagickOutputToObject(output) {
  * Realtime Database keys such as '.' and replaces them by '*'.
  */
 function makeKeyFirebaseCompatible(key) {
-  return key.replace(/\./g, '*');
+  return key.replace(/\./g, "*");
 }

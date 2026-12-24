@@ -48,12 +48,16 @@ If a user starts following another user we'll write to `/followers/$followedUid/
 
 The function triggers every time the value of a follow flag changes at `/followers/$followedUid/$followerUid`.
 
+There is no function for your app to call directly. To send a notification, your app writes `true` to `/followers/$followedUid/$followerUid` in the Realtime Database, as the web UI in [public/main.js](public/main.js) does, and the database write triggers the function.
+
 
 ## Deploy and test
 
 This sample comes with a web-based UI for testing the function. To test it out:
 
- 1. Create a Firebase Project using the [Firebase Console](https://console.firebase.google.com).
+ 1. Set up your Firebase project:
+     1. [Create a Firebase project](https://firebase.google.com/docs/web/setup/#create-firebase-project)
+     1. [Register your web app with Firebase](https://firebase.google.com/docs/web/setup/#register-app)
  1. Enable **Google Provider** in the [Auth section](https://console.firebase.google.com/project/_/authentication/providers)
  1. Clone or download this repo and open the `fcm-notification` directory.
  1. You must have the Firebase CLI installed. If you don't have it install it with `npm install -g firebase-tools` and then configure it with `firebase login`.
@@ -61,4 +65,4 @@ This sample comes with a web-based UI for testing the function. To test it out:
  1. Install dependencies locally by running: `cd functions; npm install; cd -`
  1. Deploy your project using `firebase deploy`
  1. Open the app using `firebase open hosting:site`, this will open a browser.
- 1. Start following a user, this will send a notification to him.
+ 1. Start following a user, this will send a notification to them.

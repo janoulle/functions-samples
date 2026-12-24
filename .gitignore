@@ -1,8 +1,32 @@
 .idea
 **/node_modules/*
+**/.firebase
 **/.firebaserc
+**/.runtimeconfig.json
+**/functions.yaml
+**/.env.local
 */npm-debug.log
 lerna-debug.log
 *~
 service-account-credentials.json
 **/package-lock.json
+# keep the root package-lock so that tools are consistent
+!/package-lock.json
+**/pnpm-lock.yaml
+# keep root and workspace lockfiles outside individual function upload dirs
+!/pnpm-lock.yaml
+!/Node/pnpm-lock.yaml
+!/Node-1st-gen/pnpm-lock.yaml
+**/ui-debug.log
+**/database-debug.log
+**/firebase-debug.log
+**/pubsub-debug.log
+**/tsconfig-compile.json
+yarn.lock
+**/.DS_Store
+agent_scratch/
+
+# The scanner is an independently locked npm tool, outside the app workspace.
+!tooling/retirejs/package-lock.json
+
+!tooling/browser/package-lock.json

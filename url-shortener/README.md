@@ -1,4 +1,4 @@
-# Shortens URLs automatically using the Google URL Shortener API.
+# Shortens URLs automatically using the Bit.ly Shortener API.
 
 This template shows how to shorten URLs automatically as they are added.
 
@@ -15,10 +15,10 @@ The dependencies are listed in [functions/package.json](functions/package.json).
 
  - Create a Firebase project using the [Firebase Console](https://console.firebase.google.com).
  - Create a [Bit.ly application](https://bitly.com/a/oauth_apps) and generate an **Access Tokens**.
- - Set the sample ot use your Firebase project using `firebase use --add` and select your new Firebase project.
+ - Set the sample to use your Firebase project using `firebase use --add` and select your new Firebase project.
  - Set your Bit.ly app's access token on your function by running:
      ```bash
-     firebase functions:config:set bitly.access_token=XXXXXXXXXXXXX
+     firebase functions:secrets:set BITLY_ACCESS_TOKEN
      ```
  - Deploy the function using `firebase deploy`
  - Manually add an object to the Realtime Database following the structure described below.
