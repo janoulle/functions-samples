@@ -383,3 +383,30 @@ We'd love that you contribute to the project. Before doing so please read our [C
 
 [gh-actions]: https://github.com/firebase/functions-samples/actions
 [gh-actions-badge]: https://github.com/firebase/functions-samples/workflows/CI%20Tests/badge.svg
+
+
+## Personal fork security review
+
+This review branch refreshes the unmodified Node 8 snapshot from the maintained
+Firebase upstream at `0b79cb3ea689504a2b00c71032f01312b3390d6d`. Git comparison
+confirmed zero owner-specific commits and 551 missing upstream commits. The
+original Node-8 branch and complete history are preserved until this PR is
+reviewed and merged. No default-branch rename, deployment or account change
+is included. Upstream reorganizes and replaces examples; review that scope
+along with the security changes before merge.
+
+Use Node 22.24.0 for the first-generation/tooling path and Node 24.24.0 for
+second-generation validation. The exact pnpm tool is 10.34.6. Google Cloud
+controls the deployed runtime patches; repository validation does not establish
+that any cloud function uses a patched runtime. Do not deploy a sample or
+create cloud resources to prove a source change.
+
+Imported issue-closing and dependency-writing schedules are omitted. This fork
+uses the owner's existing weekly security sweep. No additional credentials or
+write-capable bot job is introduced. Upstream validation workflows are being
+replaced with reviewed, locked, hook-disabled hosted checks. The first gate
+uses whole public advisory databases and scans source read-only with kernel
+networking disabled. No sample code, credentials or source data is executed
+by that audit. A clean scan would cover only the formats it actually extracts;
+all newly introduced ecosystems and unresolved dependency trees need their own
+explicit validation before this broad refresh can be considered complete.
