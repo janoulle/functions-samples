@@ -79,6 +79,15 @@ The hosted browser tests run as a non-root process in an official, digest-pinned
 [Playwright container](https://playwright.dev/docs/docker). Kernel networking is
 disabled, the source is read-only, and only synthetic screenshots can be written.
 No sandbox-disable option or provider credential is passed. The CDN check also
-downloads the five explicitly named public browser scripts as data and scans
+downloads the four remaining explicitly named public browser scripts as data and scans
 those snapshots offline. Rolling URLs and unidentified bundled components remain
 a coverage limit; a scan result is not a provider sign-in or deployment test.
+
+
+The historical Material Design Lite 1.1.3 CDN address returned HTTP 404. The
+11 affected sample pages now use local copies of the last published 1.3.0
+release and their existing color themes. The source package integrity, copied
+bytes and Apache license are checked. This is an archived UI toolkit, not a
+claim of active upstream support. Browser checks exercise its real button and
+form behavior in the two jQuery examples. Other sample flows and provider-hosted
+sign-in widgets remain outside that rendered coverage.

@@ -16,7 +16,6 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
    const context=await browser.newContext({viewport,serviceWorkers:'block'});
    const errors=[],blocked=[],requests=[];
    await context.addInitScript(()=>{
-    window.componentHandler={upgradeElements(){}};
     const auth={currentUser:null,onAuthStateChanged(fn){window.authState=fn;fn(null);},signOut(){auth.currentUser=null;window.authState(null);},signInWithPopup(){auth.currentUser={getIdToken:async()=> 'synthetic-not-a-real-token'};window.authState(auth.currentUser);}};
     const getAuth=()=>auth;getAuth.GoogleAuthProvider=function(){};
     window.firebase={auth:getAuth};
@@ -58,7 +57,7 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
     assert.ok((await page.locator('#demo-create-message-result b').innerText()).includes(payload));
     assert.equal(await page.locator('#demo-message').inputValue(),'');
     const post=requests.find(r=>r.method==='POST');assert.equal(post.headers.authorization,'Bearer synthetic-not-a-real-token');assert.equal(JSON.parse(post.body).message,payload);
-    await page.evaluate(()=>window.demo.listMessages({target:document.querySelector('#message-list-button-all')}));
+    await page.locator('#message-list-button-all').click();
     await page.waitForFunction(()=>document.querySelector('#demo-message-details').textContent.includes('Synthetic café'));
     assert.equal(await page.locator('#demo-message-list img').count(),0);
     await page.locator('#demo-sign-out-button').click();

@@ -88,13 +88,13 @@ Demo.prototype.createMessage = function () {
 
 Demo.prototype.listMessages = function (event) {
   this.$messageListButtons.removeClass("mdl-button--accent");
-  $(event.target).parent().addClass("mdl-button--accent");
+  $(event.currentTarget || event.target).addClass("mdl-button--accent");
   this.$messageList.html("");
   this.$messageDetails.html("");
 
   // Make an authenticated GET request for a list of messages
   // Optionally specifying a category (positive, negative, neutral)
-  var label = $(event.target).parent().text().toLowerCase();
+  var label = $(event.currentTarget || event.target).text().trim().toLowerCase();
   var category = label === "all" ? "" : label;
   var url = category ? "/api/messages?category=" + category : "/api/messages";
   this.authenticatedRequest("GET", url)

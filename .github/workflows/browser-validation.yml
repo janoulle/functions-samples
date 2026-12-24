@@ -26,6 +26,15 @@ jobs:
             cmp tooling/browser/node_modules/jquery/dist/jquery.min.js "$sample/public/vendor/jquery-3.8.0.min.js"
             cmp tooling/browser/node_modules/jquery/LICENSE.txt "$sample/public/vendor/LICENSE-jquery-3.8.0.txt"
           done
+      - name: Verify local Material Design Lite copies and licenses
+        run: |
+          set -euo pipefail
+          for directory in */public/vendor/material-design-lite quickstarts/*/public/vendor/material-design-lite; do
+            test -d "$directory" || continue
+            for file in "$directory"/*; do
+              cmp "tooling/browser/node_modules/material-design-lite/dist/$(basename "$file")" "$file"
+            done
+          done
       - name: Exercise production consumers without network or provider credentials
         run: |
           set -euo pipefail
