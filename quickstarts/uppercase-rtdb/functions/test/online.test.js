@@ -92,10 +92,12 @@ describe("Cloud Functions", () => {
           // Assert code is 303
           expect(code).toBe(303);
           // If the database push is successful, then the URL sent back will have the following format:
-          const expectedRef = new RegExp(
-            projectConfig.databaseURL + "/messages/",
-          );
-          expect(expectedRef.test(url)).toBe(true);
+          const actual = new URL(url);
+          const expected = new URL(projectConfig.databaseURL);
+          expect(actual.origin).toBe(expected.origin);
+          expect(actual.pathname.startsWith("/messages/")).toBe(true);
+          expect(actual.username).toBe("");
+          expect(actual.password).toBe("");
           done();
         },
       };

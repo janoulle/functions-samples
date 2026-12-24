@@ -35,7 +35,8 @@ exports.validateNewUser = functions.auth
 
     // [START v1domainHttpsError]
     // Only users of a specific domain can sign up.
-    if (!email.includes("acme.com")) {
+    const parts = typeof email === "string" ? email.split("@") : [];
+    if (parts.length !== 2 || !parts[0] || parts[1].toLowerCase() !== "acme.com") {
       // Throwing an HttpsError so that Auth rejects the account creation.
       throw new functions.https.HttpsError(
         "invalid-argument",

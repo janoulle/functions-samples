@@ -116,3 +116,20 @@ test('Presence logging does not use database content as a format string',async()
  assert.equal(writes.length,1);assert.equal(logs.length,1);
  assert.equal(JSON.stringify(logs[0][0]),'{"event":"presence-status-update"}');
 });
+
+test('The blocking-auth example accepts only the exact intended email domain',()=>{
+ const exports={};
+ class HttpsError extends Error {constructor(code,message){super(message);this.code=code;}}
+ const modules={
+  'firebase-functions/v1':{https:{HttpsError},auth:{user:()=>({beforeCreate:handler=>handler,beforeSignIn:handler=>handler})}},
+  'firebase-admin/app':{initializeApp(){}},
+  'firebase-admin/firestore':{getFirestore:()=>({})},
+ };
+ vm.runInNewContext(readFileSync('quickstarts/auth-blocking-functions/functions/index.js','utf8'),{
+  exports,require:name=>{assert.ok(Object.hasOwn(modules,name));return modules[name];},
+ },{filename:'quickstarts/auth-blocking-functions/functions/index.js',timeout:1000});
+ for(const email of ['member@acme.com','Member@ACME.COM']) assert.doesNotThrow(()=>exports.validateNewUser({email},{}));
+ for(const email of [undefined,123,'','@acme.com','acme.com@elsewhere.invalid','member@acme.com.attacker.invalid','member@evilacme.com','member@@acme.com']) {
+  assert.throws(()=>exports.validateNewUser({email},{}),error=>error.code==='invalid-argument');
+ }
+});

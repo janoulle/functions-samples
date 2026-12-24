@@ -75,11 +75,15 @@ function imageMagickOutputToObject(output) {
     const currentIdent = line.search(/\S/);
     line = line.trim();
     if (line.endsWith(":")) {
-      lines[index] = makeKeyFirebaseCompatible(`"${line.replace(":", '":{')}`);
+      lines[index] = JSON.stringify(makeKeyFirebaseCompatible(line.slice(0, -1))) + ":{";
     } else {
-      const split = line.replace('"', '\\"').split(": ");
-      split[0] = makeKeyFirebaseCompatible(split[0]);
-      lines[index] = `"${split.join('":"')}",`;
+      const separator = line.indexOf(": ");
+      if (separator < 1) {
+        throw new Error("Invalid metadata entry");
+      }
+      const key = makeKeyFirebaseCompatible(line.slice(0, separator));
+      const value = line.slice(separator + 2);
+      lines[index] = JSON.stringify(key) + ":" + JSON.stringify(value) + ",";
     }
     if (currentIdent < previousLineIndent) {
       lines[index - 1] = lines[index - 1].substring(

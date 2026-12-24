@@ -100,6 +100,8 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
     assert.equal(await page.locator('#ray-png img').count(),1);
    } else if(sample==='exif-images') {
     assert.equal(await page.title(),'Image Metadata Extractor');
+    const headingBounds=await page.locator('h3').evaluate(el=>({right:el.getBoundingClientRect().right,width:window.innerWidth}));
+    assert.ok(headingBounds.right<=headingBounds.width,'EXIF heading must fit its viewport');
     await page.waitForFunction(()=>!!window.demo && !document.querySelector('#demo-file').disabled);
     const filename='<img src=x onerror=syntheticInjection=true>.png';
     await page.locator('#demo-file').setInputFiles({name:filename,mimeType:'image/png',buffer:Buffer.from('synthetic upload bytes')});
@@ -141,9 +143,9 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
    }
    assert.equal(await page.evaluate(()=>!!window.syntheticInjection),false);
    assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);assert.deepEqual(warnings,[]);
-   if(sample==='image-maker') {
+   if(sample==='image-maker'||sample==='exif-images') {
     const width=await page.locator('.mdl-layout__content').evaluate(el=>({scroll:el.scrollWidth,client:el.clientWidth}));
-    assert.ok(width.scroll<=width.client+1,'Image controls overflow their viewport');
+    assert.ok(width.scroll<=width.client+1,'Sample controls overflow their viewport');
     await page.locator('.mdl-layout__content').evaluate(el=>{el.scrollTop=0;});
    }
    await page.screenshot({path:'test-results/'+sample+'-'+layout+'.png',fullPage:true});

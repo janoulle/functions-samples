@@ -128,3 +128,9 @@ It disables upload selection while a request is pending and allows retry after
 failure. Synthetic desktop/mobile stories exercise the actual page with mocked
 Storage and Database responses. They do not upload a real photo, authenticate
 with Firebase, or establish deployed access rules.
+
+The blocking-auth example compares the complete email domain, not a substring.
+The EXIF serializer uses standard JSON string encoding for metadata fields.
+Offline regression tests cover deceptive email domains, repeated quotes and
+backslashes. The optional online Firebase test now compares parsed URL origins;
+it remains excluded from hosted validation and has not accessed a live database.

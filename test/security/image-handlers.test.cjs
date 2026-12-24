@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 // VM supplies functional SDK stubs, not a security boundary. The CI container
 // disables kernel networking and receives no live provider credentials.
-function load(sample, failCommand = false) {
+function load(sample, failCommand = false, output = "Image:\n  Format: PNG\n  Description: synthetic-sensitive-tag\n") {
  const calls = {commands:[], downloads:[], uploads:[], writes:[], cleanup:[], logs:[]};
  const fakeFile = name => ({download: async options => calls.downloads.push({name,...options})});
  const bucket = {file:fakeFile, upload: async (file,options) => calls.uploads.push({file,...options})};
@@ -15,7 +15,7 @@ function load(sample, failCommand = false) {
  const runFile = async (...args) => {
   calls.commands.push(args);
   if (failCommand) throw new Error('synthetic-sensitive-command-output');
-  return {stdout:'Image:\n  Format: PNG\n  Description: synthetic-sensitive-tag\n',stderr:''};
+  return {stdout:output,stderr:''};
  };
  const logger = {log:(...args) => calls.logs.push(args)};
  const modules = {
@@ -68,3 +68,13 @@ for (const sample of ['convert-images','exif-images']) {
   assert.equal(calls.cleanup.length,1);assert.equal(calls.uploads.length,0);assert.equal(calls.writes.length,0);
  });
 }
+
+test('EXIF metadata serialization preserves repeated quotes, slashes, Unicode and colons as data',async()=>{
+ const description='First "quote", second "quote", back\\slash, café: end';
+ const {handler,calls}=load('exif-images',false,'Image:\n  Format: PNG\n  Description: '+description+'\n  dotted.key: literal\n');
+ await handler({name:'synthetic.png',contentType:'image/png',bucket:'synthetic'});
+ assert.equal(calls.writes[0].data.Description,description);
+ assert.equal(calls.writes[0].data['dotted*key'],'literal');
+ assert.equal(calls.cleanup.length,1);
+ assert.ok(!JSON.stringify(calls.logs).includes(description));
+});
