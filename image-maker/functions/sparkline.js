@@ -20,7 +20,7 @@ const spark = (ctx, data, opts) => {
   const width = ctx.canvas.width;
   const height = ctx.canvas.height;
   const barWidth = width / len;
-  const max = Math.max.apply(null, data);
+  const max = Math.max.apply(null, data.map(Math.abs)) || 1;
   ctx.fillStyle = opts.barFill || "rgba(0,0,255,0.5)";
   ctx.strokeStyle = opts.lineStroke || "red";
   ctx.lineWidth = 1;

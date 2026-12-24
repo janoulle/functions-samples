@@ -113,3 +113,10 @@ and logs status instead of credentials or tokens. OAuth error responses use
 generic plain text. Sheets/presence diagnostics avoid raw provider or database
 content. These changes do not create production authentication, rate limits,
 provider accounts or a deployment; the sample-retirement decision remains open.
+
+The image example rejects malformed JSON and excessive work before native
+canvas allocation. Ray requests allow 1 to 8 tracers with integer depths from
+1 to 27. Spark requests allow 1 to 4,096 finite values with bounded magnitude;
+zero and signed series keep finite drawing coordinates. The page shows the
+same limits and supports recovery after invalid input. These per-request
+limits do not provide aggregate rate limiting or a provider spending cap.

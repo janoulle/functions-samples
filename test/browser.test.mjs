@@ -72,6 +72,18 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
     const before=await page.locator('.raySection').count();
     await page.getByText('Add New Tracer',{exact:true}).click();assert.equal(await page.locator('.raySection').count(),before+1);
     await page.getByText('Remove Last Tracer',{exact:true}).click();assert.equal(await page.locator('.raySection').count(),before);
+    while (await page.locator('.raySection').count()<8) await page.getByRole('button',{name:'Add New Tracer',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Add New Tracer',exact:true}).isDisabled(),true);
+    await page.evaluate(()=>addTracer());assert.equal(await page.locator('.raySection').count(),8);
+    await page.getByText('Remove Last Tracer',{exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Add New Tracer',exact:true}).isDisabled(),false);
+    while (await page.locator('.raySection').count()>before) await page.getByText('Remove Last Tracer',{exact:true}).click();
+    const requestsBefore=requests.length;
+    await page.locator('#sampleSeries').fill('not JSON');await page.evaluate(()=>generateSparkChart());
+    assert.ok((await page.locator('#spark-png').innerText()).includes('4,096'));
+    assert.equal(requests.length,requestsBefore);
+    await page.locator('#sampleSeries').fill('[0,2,4]');await page.evaluate(()=>generateSparkChart());
+    await page.waitForFunction(()=>document.querySelector('#spark-png img')?.naturalWidth===80);
     await page.evaluate(()=>generateClock());
     await page.waitForFunction(()=>document.querySelector('#clock-png img')?.naturalWidth===80);
     assert.equal(await page.locator('#clock-directions').isVisible(),false);

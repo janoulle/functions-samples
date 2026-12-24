@@ -21,15 +21,25 @@ const clock = require("./clock");
 const spark = require("./sparkline");
 const ray = require("./ray");
 
+// Keep parsing with the standard JSON implementation. Bound work before
+// native canvas allocation; the service still needs deployment abuse controls.
+function numericArray(value) {
+  if (typeof value !== "string" || value.length > 65536) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) && parsed.every(Number.isFinite) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 app.get("/api/ray", (req, res) => {
-  const tracers = JSON.parse(`${req.query.tracers}`);
-  if (
-    !Array.isArray(tracers) ||
-    !tracers.every((depth) => typeof depth === "number")
-  ) {
-    // invalid format
-    res.status(422);
-    res.end();
+  const tracers = numericArray(req.query.tracers);
+  if (!tracers || tracers.length < 1 || tracers.length > 8 ||
+      !tracers.every((depth) => Number.isInteger(depth) && depth >= 1 && depth <= 27)) {
+    return res.status(422).end();
   }
   const canvas = new Canvas(243 * tracers.length, 243);
   const ctx = canvas.getContext("2d");
@@ -52,15 +62,11 @@ app.get("/api/clock", (req, res) => {
 });
 
 app.get("/api/spark", (req, res) => {
-  const dataSeries = JSON.parse(`${req.query.series}`);
+  const dataSeries = numericArray(req.query.series);
   const colorOpts = req.query.colorOpts || {};
-  if (
-    !Array.isArray(dataSeries) ||
-    !dataSeries.every((num) => typeof num === "number")
-  ) {
-    // invalid format
-    res.status(422);
-    res.end();
+  if (!dataSeries || dataSeries.length < 1 || dataSeries.length > 4096 ||
+      !dataSeries.every((number) => Math.abs(number) <= 1e12)) {
+    return res.status(422).end();
   }
   const canvas = new Canvas(320, 100);
   let ctx = canvas.getContext("2d");

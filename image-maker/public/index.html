@@ -148,7 +148,7 @@
             <div class="mdl-card__title">
               <h2 class="mdl-card__title-text">Ray Tracing</h2>
             </div>
-            <div class="mdl-card__supporting-text" id='ray-directions'>Generates a PNG of a sphere using a recursive ray tracing algorithm. </div>
+            <div class="mdl-card__supporting-text" id='ray-directions'>Generates a PNG of a sphere. Use up to 8 tracers with depths from 1 to 27. </div>
             <div class='image-container' id='ray-png'></div>
             <div id="ray-sections">
               <div class="mdl-card__supporting-text mdl-card--border raySection">
@@ -168,9 +168,9 @@
               <a class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect" onClick={generateTracers()}>
                 Generate Image
               </a>
-              <a class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect" onClick={addTracer()}>
+              <button type="button" id="add-tracer" class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect" onclick="addTracer()">
                 Add New Tracer
-              </a>
+              </button>
               <a class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect" onClick={removeTracer()}>
                 Remove Last Tracer
               </a>
@@ -197,7 +197,15 @@
       $(`#${divId}-png`).css('display','block');
       $(`#${divId}-directions`).hide();
     }
+    const MAX_TRACERS = 8;
+    function updateTracerControls() {
+      $("#add-tracer").prop("disabled", $(".raySection").length >= MAX_TRACERS);
+    }
     function addTracer() {
+      if ($(".raySection").length >= MAX_TRACERS) {
+        updateTracerControls();
+        return;
+      }
       $('#ray-sections').append(`<div class="mdl-card__supporting-text mdl-card--border raySection">
         <div class="mdl-textfield mdl-js-textfield mdl-textfield--floating-label" style="width:100%">
           <input class="mdl-textfield__input" type="number" value="13" min="1" max="27" id="depth" />
@@ -205,38 +213,48 @@
         </div>
       </div>`);
       componentHandler.upgradeElements(document.getElementById('ray-sections'));
+      updateTracerControls();
     }
     function removeTracer() {
       if ($('#ray-sections').children().length > 1) {
         $('#ray-sections').children().last().remove();
       }
+      updateTracerControls();
     }
     function generateTracers() {
-      const tracers = $('.raySection').map(function(ind, elm) {
-        return parseInt($(elm).find("input#depth").val())
-      });
-      // construct data obj
-      const data = {
-        tracers: JSON.stringify(tracers.toArray())
-      };
-      // construct URL
-      const url = `/api/ray?${$.param(data)}`;
-      // update the img-container
-      updateImage('ray', url);
+      const tracers = $(".raySection").map(function(ind, elm) {
+        return Number($(elm).find("input#depth").val());
+      }).toArray();
+      if (tracers.length < 1 || tracers.length > MAX_TRACERS ||
+          !tracers.every(depth => Number.isInteger(depth) && depth >= 1 && depth <= 27)) {
+        $("#ray-png").empty().text("Use 1 to 8 tracers with whole-number depths from 1 to 27.").show();
+        $("#ray-directions").show();
+        return;
+      }
+      updateImage("ray", "/api/ray?" + $.param({tracers: JSON.stringify(tracers)}));
     }
     function generateSparkChart() {
-      // construct data obj
-      const data = {
-        series: $('#sampleSeries').val(),
-        colorOpts: {
-          lineStroke: $('#line-stroke').val(),
-          barFill: $('#bar-fill').val()
+      const raw = $("#sampleSeries").val();
+      let series;
+      try {
+        if (typeof raw !== "string" || raw.length > 65536) {
+          throw new Error("Invalid series");
         }
+        series = JSON.parse(raw);
+      } catch {
+        series = null;
+      }
+      if (!Array.isArray(series) || series.length < 1 || series.length > 4096 ||
+          !series.every(number => Number.isFinite(number) && Math.abs(number) <= 1e12)) {
+        $("#spark-png").empty().text("Use 1 to 4,096 numbers between -1 trillion and 1 trillion.").show();
+        $("#spark-directions").show();
+        return;
+      }
+      const data = {
+        series: JSON.stringify(series),
+        colorOpts: {lineStroke: $("#line-stroke").val(), barFill: $("#bar-fill").val()}
       };
-      // construct URL
-      const url = `/api/spark?${$.param(data)}`;
-      // update the img-container
-      updateImage('spark', url);
+      updateImage("spark", "/api/spark?" + $.param(data));
     }
     function generateClock() {
       // construct data obj
