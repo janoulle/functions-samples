@@ -52,6 +52,13 @@
       min-width: 400px;
       width: auto;
     }
+    @media (max-width: 600px) {
+      #ray-tracing { min-width: 0; width: 100%; }
+      section.row { flex-wrap: wrap; box-sizing: border-box; }
+      section.row > .mdl-card { max-width: 100%; }
+      .mdl-layout__header-row { height: auto; padding: 12px; }
+      .mdl-layout__header h3 { font-size: 24px; line-height: 1.25; white-space: normal; }
+    }
   </style>
 </head>
 <body>

@@ -94,6 +94,11 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
    }
    assert.equal(await page.evaluate(()=>!!window.syntheticInjection),false);
    assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
+   if(sample==='image-maker') {
+    const width=await page.locator('.mdl-layout__content').evaluate(el=>({scroll:el.scrollWidth,client:el.clientWidth}));
+    assert.ok(width.scroll<=width.client+1,'Image controls overflow their viewport');
+    await page.locator('.mdl-layout__content').evaluate(el=>{el.scrollTop=0;});
+   }
    await page.screenshot({path:'test-results/'+sample+'-'+layout+'.png',fullPage:true});
    t.diagnostic('Production consumers only; Firebase/auth/image transports are synthetic. External provider scripts and styles are excluded. No live authentication or cloud request is exercised.');
   });
