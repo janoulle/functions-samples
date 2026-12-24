@@ -2,6 +2,17 @@
 
 # Cloud Functions for Firebase Sample Library
 
+## Security and validation status
+
+This branch preserves historical examples. Node 8 and the application dependencies are obsolete. Do not deploy these samples unchanged. Repository tests do not prove that a deployed project is safe.
+
+The search-key endpoint waits for Firebase token verification and uses the verified user ID. It quotes the user ID as one search-filter value. The authorized greeting returns profile names as plain text. These examples and the sign-in template omit token claims and provider errors from their logs. The template keeps its existing anonymous view.
+
+The existing hosted Legacy handler safety workflow runs synthetic handler tests and desktop/mobile browser checks in containers with networking disabled. It does not use Firebase credentials or test a deployed project. Before deployment, select allowed browser origins, service-wide request limits and cost limits. Per-request input bounds do not supply those controls. Algolia facet values ignore case; a production access policy must also account for case-sensitive user IDs and the search key/index permissions. The synthetic tests do not validate a live Algolia index.
+
+API references: [Firebase token verification](https://firebase.google.com/docs/auth/admin/verify-id-tokens) and [Algolia filter syntax](https://www.algolia.com/doc/api-reference/api-parameters/filters).
+
+
 This repository contains a collection of samples showcasing some typical uses of [Cloud Functions for Firebase](https://firebase.google.com/features/functions).
 
 ### What's Cloud Functions for Firebase?

@@ -29,7 +29,7 @@ app.set('view engine', 'handlebars');
 app.use(firebaseUser.validateFirebaseIdToken);
 
 app.get('/', (req, res) => {
-  console.log('Signed-in user:', req.user);
+  console.log('Rendering sign-in status.');
   return res.render('user', {
     user: req.user,
   });

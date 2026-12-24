@@ -135,3 +135,111 @@ test('Legacy EXIF failures clean temporary files and expose no native output; no
   assert.equal(other.calls.commands.length,0);assert.equal(other.calls.downloads.length,0);assert.equal(other.calls.cleanup.length,0);
  }
 });
+
+function identityFixture(sample,verify) {
+ const calls={verified:[],logs:[],keys:[]};
+ const app={middleware:[],routes:{},use(fn){this.middleware.push(fn);},get(path,fn){this.routes[path]=fn;}};
+ const modules={
+  'firebase-functions':{https:{onRequest:fn=>fn},config:()=>({algolia:{app_id:'synthetic',api_key:'synthetic',search_key:'synthetic'}}),firestore:{document:()=>({onCreate:fn=>fn})}},
+  'firebase-admin':{initializeApp(){},auth:()=>({verifyIdToken:token=>{calls.verified.push(token);return verify(token);}})},
+  express:()=>app,cors:()=>((req,res,next)=>next()),'cookie-parser':()=>((req,res,next)=>next()),
+  algoliasearch:()=>({generateSecuredApiKey:(key,params)=>{calls.keys.push({key,params});return 'synthetic-response-key';}}),
+ };
+ const exports=load(sample+'/functions/index.js',modules,{console:{log:(...args)=>calls.logs.push(args),error:(...args)=>calls.logs.push(args)}});
+ const exported=sample==='fulltext-search-firestore'?exports.getSearchKey:exports.app;
+ assert.equal(exported,app);
+ return {app,calls,authenticate:app.middleware[app.middleware.length-1]};
+}
+test('Legacy search waits for verification before admitting a request or generating a key',async()=>{
+ let resolveVerification;const pending=new Promise(resolve=>{resolveVerification=resolve;});
+ const f=identityFixture('fulltext-search-firestore',()=>pending),req={headers:{authorization:'Bearer synthetic-sensitive-token'}},res=response();
+ let continued=0;const work=f.authenticate(req,res,()=>{continued++;f.app.routes['/'](req,res);});
+ assert.equal(continued,0);assert.equal(f.calls.keys.length,0);assert.equal(req.user,undefined);
+ resolveVerification({uid:'synthetic-verified-user',user_id:'synthetic-untrusted-alias',email:'synthetic-private-email'});await work;
+ assert.equal(continued,1);assert.equal(f.calls.keys.length,1);assert.equal(f.calls.keys[0].params.userToken,'synthetic-verified-user');
+ assert.equal(JSON.parse(f.calls.keys[0].params.filters.slice('author:'.length)),'synthetic-verified-user');
+ assert.equal(res.jsonBody.key,'synthetic-response-key');
+ for(const value of ['synthetic-sensitive-token','synthetic-private-email','synthetic-untrusted-alias'])assert.ok(!JSON.stringify(f.calls.logs).includes(value));
+});
+test('Legacy search rejects asynchronous verification failure before a key or response can be issued',async()=>{
+ let rejectVerification;const pending=new Promise((resolve,reject)=>{rejectVerification=reject;});
+ const f=identityFixture('fulltext-search-firestore',()=>pending),req={headers:{authorization:'Bearer synthetic-sensitive-token'}},res=response();
+ let continued=0;const work=f.authenticate(req,res,()=>{continued++;f.app.routes['/'](req,res);});
+ assert.equal(continued,0);rejectVerification(Error('synthetic-private-provider-error'));await work;
+ assert.equal(continued,0);assert.equal(f.calls.keys.length,0);assert.equal(req.user,undefined);
+ assert.equal(res.statusCode,403);assert.equal(res.body,'Unauthorized');assert.equal(res.jsonBody,null);
+ assert.ok(!JSON.stringify(f.calls.logs).includes('synthetic-private-provider-error'));
+});
+test('Legacy search rejects malformed credentials and missing verified user IDs',async()=>{
+ for(const authorization of [undefined,[],{},2,'','Bearer ','Basic synthetic']) {
+  const f=identityFixture('fulltext-search-firestore',async()=>({uid:'synthetic'})),res=response();
+  await f.authenticate({headers:{authorization}},res,()=>assert.fail('Unauthorized continuation'));
+  assert.equal(res.statusCode,403);assert.equal(f.calls.verified.length,0);assert.equal(f.calls.keys.length,0);
+ }
+ for(const claims of [null,{}, {uid:2},{uid:''},{uid:'x'.repeat(129)}]) {
+  const f=identityFixture('fulltext-search-firestore',async()=>claims),res=response();
+  await f.authenticate({headers:{authorization:'Bearer synthetic'}},res,()=>assert.fail('Invalid identity continuation'));
+  assert.equal(res.statusCode,403);assert.equal(f.calls.keys.length,0);
+ }
+ const sync=identityFixture('fulltext-search-firestore',()=>{throw Error('synthetic-private-sync-error');}),res=response();
+ await sync.authenticate({headers:{authorization:'Bearer synthetic'}},res,()=>assert.fail('Failed verification continuation'));
+ assert.equal(res.statusCode,403);assert.ok(!JSON.stringify(sync.calls.logs).includes('synthetic-private-sync-error'));
+});
+test('Legacy search quotes verified user IDs as a single filter value',async()=>{
+ for(const uid of ['synthetic OR author:other','synthetic" OR author:"other','synthetic\\slash',"-synthetic", "synthetic'quote"]) {
+  const f=identityFixture('fulltext-search-firestore',async()=>({uid})),req={headers:{authorization:'Bearer synthetic'}},res=response();
+  await f.authenticate(req,res,()=>f.app.routes['/'](req,res));
+  const params=f.calls.keys[0].params;
+  assert.equal(params.filters.slice(0,8),'author:"');assert.equal(params.filters.slice(-1),'"');
+  assert.equal(JSON.parse(params.filters.slice('author:'.length)),uid);assert.equal(params.userToken,uid);
+ }
+});
+test('Legacy authorized endpoint preserves bearer/cookie sign-in without logging identity data',async()=>{
+ for(const request of [{headers:{authorization:'Bearer synthetic-sensitive-token'}},{headers:{},cookies:{__session:'synthetic-sensitive-cookie'}}]) {
+  const name='<svg onload=syntheticInjection=true></svg>synthetic-private-name';
+  const f=identityFixture('authorized-https-endpoint',async()=>({uid:'synthetic',name,email:'synthetic-private-email'})),res=response();
+  await f.authenticate(request,res,()=>f.app.routes['/hello'](request,res));
+  assert.equal(res.body,'Hello '+name);assert.equal(res.headers['content-type'],'text/plain; charset=utf-8');
+  assert.equal(res.headers['x-content-type-options'],'nosniff');assert.equal(f.calls.verified.length,1);
+  for(const value of ['synthetic-sensitive-token','synthetic-sensitive-cookie','synthetic-private-name','synthetic-private-email'])assert.ok(!JSON.stringify(f.calls.logs).includes(value));
+ }
+});
+test('Legacy authorized endpoint rejects malformed or rejected credentials with a generic response',async()=>{
+ for(const request of [{headers:{authorization:[]}},{headers:{authorization:'Bearer '}},{headers:{},cookies:{__session:[]}},{headers:{},cookies:{__session:''}}]) {
+  const f=identityFixture('authorized-https-endpoint',async()=>({uid:'synthetic'})),res=response();
+  await f.authenticate(request,res,()=>assert.fail('Unauthorized continuation'));assert.equal(res.statusCode,403);assert.equal(f.calls.verified.length,0);
+ }
+ const f=identityFixture('authorized-https-endpoint',async()=>{throw Error('synthetic-private-provider-error');}),res=response();
+ await f.authenticate({headers:{authorization:'Bearer synthetic-sensitive-token'}},res,()=>assert.fail('Rejected verification continuation'));
+ assert.equal(res.statusCode,403);assert.equal(res.body,'Unauthorized');assert.ok(!JSON.stringify(f.calls.logs).includes('synthetic-private-provider-error'));
+});
+
+test('Legacy sign-in template omits identity and provider errors while retaining its anonymous view',async()=>{
+ for(const verified of [true,false]) {
+  const logs=[],claims={uid:'synthetic-private-user',email:'synthetic-private-email'},req={headers:{authorization:'Bearer synthetic-sensitive-token'}};
+  const modules={
+   'firebase-admin':{auth:()=>({verifyIdToken:async()=>{if(!verified)throw Error('synthetic-private-provider-error');return claims;}})},
+   'cookie-parser':()=>((req,res,next)=>next()),
+  };
+  const middleware=load('template-handlebars/functions/firebaseUser.js',modules,{console:{log:(...args)=>logs.push(args),error:(...args)=>logs.push(args)}}).validateFirebaseIdToken;
+  let continued=0;await middleware(req,response(),()=>{continued++;});
+  assert.equal(continued,1);assert.equal(!!req.user,verified);
+  for(const value of ['synthetic-private-user','synthetic-private-email','synthetic-sensitive-token','synthetic-private-provider-error'])assert.ok(!JSON.stringify(logs).includes(value));
+ }
+ for(const request of [{headers:{authorization:[]}},{headers:{},cookies:{__session:[]}}]) {
+  let verified=0,continued=0;
+  const middleware=load('template-handlebars/functions/firebaseUser.js',{
+   'firebase-admin':{auth:()=>({verifyIdToken:async()=>{verified++;return {};}})},'cookie-parser':()=>((req,res,next)=>next()),
+  }).validateFirebaseIdToken;
+  await middleware(request,response(),()=>{continued++;});assert.equal(verified,0);assert.equal(continued,1);
+ }
+ const logs=[],app={engine(){},set(){},use(){},get(path,fn){this.route=fn;}};
+ load('template-handlebars/functions/index.js',{
+  'firebase-functions':{https:{onRequest:fn=>fn}},'firebase-admin':{initializeApp(){}},
+  express:()=>app,'express-handlebars':()=>({}),'./firebaseUser':{validateFirebaseIdToken(){}},
+ },{console:{log:(...args)=>logs.push(args)}});
+ const user={uid:'synthetic-private-user',email:'synthetic-private-email'};let rendered;
+ app.route({user},{render:(name,data)=>{rendered={name,data};}});
+ assert.equal(rendered.name,'user');assert.equal(rendered.data.user,user);
+ assert.ok(!JSON.stringify(logs).includes('synthetic-private'));
+});

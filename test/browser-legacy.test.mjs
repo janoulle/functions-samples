@@ -121,3 +121,41 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
   t.diagnostic('Actual date handler; formatter/CORS transport mocked. A synthetic HTML positive control executes, while the same value stays plain text with the real handler headers.');
  });
 }
+
+for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},mobile:{width:390,height:844}})) {
+ test('authorized greeting is plain text in a real browser: '+layout,{timeout:90000},async t=>{
+  await mkdir('test-results',{recursive:true});
+  const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
+  const context=await browser.newContext({viewport,serviceWorkers:'block'});
+  await context.routeWebSocket('**/*',socket=>socket.close());
+  const name='<svg onload="window.greetingInjected=true"></svg>synthetic greeting';
+  const app={middleware:[],routes:{},use(fn){this.middleware.push(fn);},get(path,fn){this.routes[path]=fn;}};
+  const modules={
+   'firebase-functions':{https:{onRequest:fn=>fn}},
+   'firebase-admin':{initializeApp(){},auth:()=>({verifyIdToken:async()=>({uid:'synthetic',name})})},
+   express:()=>app,cors:()=>((req,res,next)=>next()),'cookie-parser':()=>((req,res,next)=>next()),
+  };
+  const exports={};
+  vm.runInNewContext(await readFile('authorized-https-endpoint/functions/index.js','utf8'),{
+   exports,console:{log(){},error(){}},require:name=>{assert.ok(Object.hasOwn(modules,name));return modules[name];},
+  },{filename:'authorized-https-endpoint/functions/index.js',timeout:1000});
+  await context.route('**/*',async route=>{
+   const url=new URL(route.request().url());assert.equal(url.origin,origin);
+   if(url.pathname==='/baseline')return route.fulfill({contentType:'text/html',body:name});
+   const req={headers:{authorization:'Bearer synthetic'}};
+   const response={statusCode:200,headers:{},body:null,
+    setHeader(name,value){this.headers[name.toLowerCase()]=value;},
+    status(code){this.statusCode=code;return this;},send(body){this.body=body;return this;},
+   };
+   await app.middleware[app.middleware.length-1](req,response,()=>app.routes['/hello'](req,response));
+   await route.fulfill({status:response.statusCode,headers:response.headers,body:response.body});
+  });
+  const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(origin+'/baseline');await page.waitForFunction(()=>window.greetingInjected===true);
+  await page.goto(origin+'/hello');assert.equal(await page.locator('svg').count(),0);
+  assert.notEqual(await page.evaluate(()=>window.greetingInjected),true);
+  assert.equal(await page.locator('body').innerText(),'Hello '+name);assert.deepEqual(errors,[]);
+  await page.screenshot({path:'test-results/authorized-plain-text-'+layout+'.png',fullPage:true});
+  t.diagnostic('Actual authorization middleware and greeting; Firebase/Express transport mocked. HTML control executes; actual response headers preserve the same user name as text.');
+ });
+}

@@ -51,7 +51,7 @@ admin.initializeApp();
 async function getFirebaseUser(req, res, next) {
   console.log('Check if request is authorized with Firebase ID token');
 
-  if (!req.headers.authorization || !req.headers.authorization.startsWith('Bearer ')) {
+  if (typeof req.headers.authorization !== 'string' || !req.headers.authorization.startsWith('Bearer ') || !req.headers.authorization.slice(7)) {
     console.error(
       'No Firebase ID token was passed as a Bearer token in the Authorization header.',
       'Make sure you authorize your request by providing the following HTTP header:',
@@ -67,12 +67,15 @@ async function getFirebaseUser(req, res, next) {
   }
 
   try {
-    const decodedIdToken = admin.auth().verifyIdToken(idToken);
-    console.log('ID Token correctly decoded', decodedIdToken);
+    const decodedIdToken = await admin.auth().verifyIdToken(idToken);
+    if (!decodedIdToken || typeof decodedIdToken.uid !== 'string' || !decodedIdToken.uid || decodedIdToken.uid.length > 128) {
+      return res.status(403).send('Unauthorized');
+    }
+    console.log('ID Token correctly decoded');
     req.user = decodedIdToken;
     return next();
   } catch(error) {
-    console.error('Error while verifying Firebase ID token:', error);
+    console.error('Firebase ID token verification failed.');
     return res.status(403).send('Unauthorized');
   }
 }
@@ -98,10 +101,10 @@ app.get('/', (req, res) => {
   // Create the params object as described in the Algolia documentation:
   // https://www.algolia.com/doc/guides/security/api-keys/#generating-api-keys
   const params = {
-    // This filter ensures that only documents where author == user_id will be readable
-    filters: `author:${req.user.user_id}`,
-    // We also proxy the user_id as a unique token for this key.
-    userToken: req.user.user_id,
+    // Pass the verified user ID as one quoted author-filter value.
+    filters: 'author:' + JSON.stringify(req.user.uid),
+    // Associate this key with the same verified user ID.
+    userToken: req.user.uid,
   };
 
   // Call the Algolia API to generate a unique key based on our search key
