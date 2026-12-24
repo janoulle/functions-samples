@@ -135,3 +135,65 @@ test('Legacy EXIF failures clean temporary files and expose no native output; no
   assert.equal(other.calls.commands.length,0);assert.equal(other.calls.downloads.length,0);assert.equal(other.calls.cleanup.length,0);
  }
 });
+
+function authorizedIdentityFixture(verify) {
+ const calls={verified:[],logs:[]};
+ const app={middleware:[],routes:{},use(fn){this.middleware.push(fn);},get(path,fn){this.routes[path]=fn;}};
+ const modules={
+  'firebase-functions':{https:{onRequest:fn=>fn}},
+  'firebase-admin':{initializeApp(){},auth:()=>({verifyIdToken:token=>{calls.verified.push(token);return verify(token);}})},
+  express:()=>app,cors:()=>((req,res,next)=>next()),'cookie-parser':()=>((req,res,next)=>next()),
+ };
+ const exports=load('authorized-https-endpoint/functions/index.js',modules,{console:{log:(...args)=>calls.logs.push(args),error:(...args)=>calls.logs.push(args)}});
+ assert.equal(exports.app,app);
+ return {app,calls,authenticate:app.middleware[app.middleware.length-1]};
+}
+test('Legacy authorized endpoint preserves bearer/cookie sign-in without logging identity data',async()=>{
+ for(const request of [{headers:{authorization:'Bearer synthetic-sensitive-token'}},{headers:{},cookies:{__session:'synthetic-sensitive-cookie'}}]) {
+  const name='<svg onload=syntheticInjection=true></svg>synthetic-private-name';
+  const f=authorizedIdentityFixture(async()=>({uid:'synthetic',name,email:'synthetic-private-email'})),res=response();
+  await f.authenticate(request,res,()=>f.app.routes['/hello'](request,res));
+  assert.equal(res.body,'Hello '+name);assert.equal(res.headers['content-type'],'text/plain; charset=utf-8');
+  assert.equal(res.headers['x-content-type-options'],'nosniff');assert.equal(f.calls.verified.length,1);
+  for(const value of ['synthetic-sensitive-token','synthetic-sensitive-cookie','synthetic-private-name','synthetic-private-email'])assert.ok(!JSON.stringify(f.calls.logs).includes(value));
+ }
+});
+test('Legacy authorized endpoint rejects malformed or rejected credentials with a generic response',async()=>{
+ for(const request of [{headers:{authorization:[]}},{headers:{authorization:'Bearer '}},{headers:{},cookies:{__session:[]}},{headers:{},cookies:{__session:''}}]) {
+  const f=authorizedIdentityFixture(async()=>({uid:'synthetic'})),res=response();
+  await f.authenticate(request,res,()=>assert.fail('Unauthorized continuation'));assert.equal(res.statusCode,403);assert.equal(f.calls.verified.length,0);
+ }
+ const f=authorizedIdentityFixture(async()=>{throw Error('synthetic-private-provider-error');}),res=response();
+ await f.authenticate({headers:{authorization:'Bearer synthetic-sensitive-token'}},res,()=>assert.fail('Rejected verification continuation'));
+ assert.equal(res.statusCode,403);assert.equal(res.body,'Unauthorized');assert.ok(!JSON.stringify(f.calls.logs).includes('synthetic-private-provider-error'));
+});
+
+test('Legacy sign-in template omits identity and provider errors while retaining its anonymous view',async()=>{
+ for(const verified of [true,false]) {
+  const logs=[],claims={uid:'synthetic-private-user',email:'synthetic-private-email'},req={headers:{authorization:'Bearer synthetic-sensitive-token'}};
+  const modules={
+   'firebase-admin':{auth:()=>({verifyIdToken:async()=>{if(!verified)throw Error('synthetic-private-provider-error');return claims;}})},
+   'cookie-parser':()=>((req,res,next)=>next()),
+  };
+  const middleware=load('template-handlebars/functions/firebaseUser.js',modules,{console:{log:(...args)=>logs.push(args),error:(...args)=>logs.push(args)}}).validateFirebaseIdToken;
+  let continued=0;await middleware(req,response(),()=>{continued++;});
+  assert.equal(continued,1);assert.equal(!!req.user,verified);
+  for(const value of ['synthetic-private-user','synthetic-private-email','synthetic-sensitive-token','synthetic-private-provider-error'])assert.ok(!JSON.stringify(logs).includes(value));
+ }
+ for(const request of [{headers:{authorization:[]}},{headers:{},cookies:{__session:[]}}]) {
+  let verified=0,continued=0;
+  const middleware=load('template-handlebars/functions/firebaseUser.js',{
+   'firebase-admin':{auth:()=>({verifyIdToken:async()=>{verified++;return {};}})},'cookie-parser':()=>((req,res,next)=>next()),
+  }).validateFirebaseIdToken;
+  await middleware(request,response(),()=>{continued++;});assert.equal(verified,0);assert.equal(continued,1);
+ }
+ const logs=[],app={engine(){},set(){},use(){},get(path,fn){this.route=fn;}};
+ load('template-handlebars/functions/index.js',{
+  'firebase-functions':{https:{onRequest:fn=>fn}},'firebase-admin':{initializeApp(){}},
+  express:()=>app,'express-handlebars':()=>({}),'./firebaseUser':{validateFirebaseIdToken(){}},
+ },{console:{log:(...args)=>logs.push(args)}});
+ const user={uid:'synthetic-private-user',email:'synthetic-private-email'};let rendered;
+ app.route({user},{render:(name,data)=>{rendered={name,data};}});
+ assert.equal(rendered.name,'user');assert.equal(rendered.data.user,user);
+ assert.ok(!JSON.stringify(logs).includes('synthetic-private'));
+});
