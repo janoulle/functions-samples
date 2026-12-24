@@ -19,6 +19,7 @@ function response() {
   status(code){this.statusCode=code;return this;},sendStatus(code){this.statusCode=code;return this;},
   send(value){this.body=value;return this;},json(value){this.jsonBody=value;return this;},
   type(value){this.headers.type=value;return this;},set(name,value){this.headers[name]=value;return this;},
+  setHeader(name,value){this.headers[name.toLowerCase()]=value;},
  };
 }
 function authFixture(status=200,failure=false,tokenFailure=false) {
@@ -97,7 +98,7 @@ test('Legacy date formatter returns query data as plain text and rejects non-str
  },{console:{log:(...args)=>logs.push(args)}});
  const payload='<img src=x onerror=syntheticInjection=true>',res=response();
  exports.date({method:'GET',query:{format:payload},body:{}},res);
- assert.equal(res.statusCode,200);assert.equal(res.headers.type,'text/plain');assert.equal(res.body,payload);
+ assert.equal(res.statusCode,200);assert.equal(res.headers['content-type'],'text/plain; charset=utf-8');assert.equal(res.headers['x-content-type-options'],'nosniff');assert.equal(res.body,payload);
  assert.ok(!JSON.stringify(logs).includes(payload));
  const denied=response();exports.date({method:'GET',query:{format:[]},body:{}},denied);assert.equal(denied.statusCode,400);
  const normal=response();exports.date({method:'GET',query:{},body:undefined},normal);assert.equal(normal.body,'synthetic-date');

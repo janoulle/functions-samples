@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -86,4 +87,37 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
    t.diagnostic('Actual tracked HTML/JS and local styles; Firebase and image transports are synthetic. No real photo, account, native image processing or deployment.');
   });
  }
+}
+
+for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},mobile:{width:390,height:844}})) {
+ test('date response MIME prevents browser markup execution: '+layout,{timeout:90000},async t=>{
+  const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
+  const context=await browser.newContext({viewport,serviceWorkers:'block'});
+  await context.routeWebSocket('**/*',socket=>socket.close());
+  const value='<svg onload="window.dateInjected=true"></svg>synthetic date';
+  const modules={'firebase-functions':{https:{onRequest:fn=>fn}},cors:()=>((req,res,next)=>next()),moment:()=>({format:()=>value})};
+  const exports={};
+  vm.runInNewContext(await readFile('quickstarts/time-server/functions/index.js','utf8'),{
+   exports,console:{log(){}},require:name=>{assert.ok(Object.hasOwn(modules,name));return modules[name];},
+  },{filename:'quickstarts/time-server/functions/index.js',timeout:1000});
+  const errors=[];
+  await context.route('**/*',async route=>{
+   const url=new URL(route.request().url());assert.equal(url.origin,origin);
+   if(url.pathname==='/baseline')return route.fulfill({contentType:'text/html',body:value});
+   const response={statusCode:200,headers:{},body:null,
+    setHeader(name,value){this.headers[name.toLowerCase()]=value;},
+    status(code){this.statusCode=code;return this;},
+    send(body){this.body=body;return this;},
+   };
+   exports.date({method:'GET',query:{format:'['+value+']'},body:{}},response);
+   await route.fulfill({status:response.statusCode,headers:response.headers,body:response.body});
+  });
+  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(origin+'/baseline');await page.waitForFunction(()=>window.dateInjected===true);
+  await page.goto(origin+'/date?format=synthetic');assert.equal(await page.locator('svg').count(),0);
+  assert.notEqual(await page.evaluate(()=>window.dateInjected),true);
+  assert.equal(await page.locator('body').innerText(),value);assert.deepEqual(errors,[]);
+  await page.screenshot({path:'test-results/date-plain-text-'+layout+'.png',fullPage:true});
+  t.diagnostic('Actual date handler; formatter/CORS transport mocked. A synthetic HTML positive control executes, while the same value stays plain text with the real handler headers.');
+ });
 }
