@@ -9,16 +9,22 @@ const root=resolve('.'),origin='https://synthetic.invalid';
 const payload='<img src=x onerror="window.syntheticInjection=true">Synthetic café';
 const safeHtml=source=>source.replace(/<script\b[^>]*src=["'](?:https?:|\/\/|\/__\/firebase\/)[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*href=["']https?:[^>]*>/gi,'');
 for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},mobile:{width:390,height:844}})) {
- for(const sample of ['authenticated-json-api','image-maker','okta-auth']) {
+ for(const sample of ['authenticated-json-api','image-maker','okta-auth','exif-images']) {
   test(sample+' synthetic browser contract: '+layout,{timeout:90000},async t=>{
    await mkdir('test-results',{recursive:true});
    const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
    const context=await browser.newContext({viewport,serviceWorkers:'block'});
-   const errors=[],blocked=[],requests=[];
+   const errors=[],warnings=[],blocked=[],requests=[];
    await context.addInitScript(()=>{
-    const auth={currentUser:null,onAuthStateChanged(fn){window.authState=fn;fn(null);},signOut(){auth.currentUser=null;window.authState(null);},signInWithPopup(){auth.currentUser={getIdToken:async()=> 'synthetic-not-a-real-token'};window.authState(auth.currentUser);}};
+    const auth={currentUser:null,onAuthStateChanged(fn){window.authState=fn;fn(null);},signOut(){auth.currentUser=null;window.authState(null);},signInWithPopup(){auth.currentUser={getIdToken:async()=> 'synthetic-not-a-real-token'};window.authState(auth.currentUser);},signInAnonymously(){auth.currentUser={uid:'synthetic-anonymous-user'};window.authState(auth.currentUser);return Promise.resolve();}};
     const getAuth=()=>auth;getAuth.GoogleAuthProvider=function(){};
-    window.firebase={auth:getAuth};
+    window.firebase={auth:getAuth,
+     storage:()=>({ref:path=>({put:()=>new Promise(resolve=>{
+      window.exifPath=path;
+      window.exifUploadDone=()=>resolve({ref:{getDownloadURL:async()=>window.exifNextUrl||'https://synthetic.invalid/fixture-upload.png'}});
+     })})}),
+     database:()=>({ref:path=>({off(){window.exifListenerStopped=true;},on(event,handler){window.exifMetadataHandler=handler;window.exifMetadataPath=path;}})})
+    };
    });
    await context.routeWebSocket('**/*',socket=>socket.close());
    await context.route('**/*',async route=>{
@@ -44,7 +50,7 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
     return route.fulfill({contentType:{'.html':'text/html','.js':'application/javascript','.css':'text/css'}[extname(relative)]||'application/octet-stream',body});
    });
    const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
-   page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+   page.on('console',message=>{if(message.type()==='error')errors.push(message.text());if(message.type()==='warning')warnings.push(message.text());});
    await page.goto(origin+'/index.html');
    assert.equal(new URL(page.url()).origin,origin);
    assert.ok((await page.locator('body').innerText()).trim().length>10);
@@ -92,6 +98,35 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
     await page.evaluate(value=>updateImage('ray','/api/ray?tracers='+encodeURIComponent(value)),payload);
     await page.waitForFunction(()=>document.querySelector('#ray-png img')?.naturalWidth===80);
     assert.equal(await page.locator('#ray-png img').count(),1);
+   } else if(sample==='exif-images') {
+    assert.equal(await page.title(),'Image Metadata Extractor');
+    await page.waitForFunction(()=>!!window.demo && !document.querySelector('#demo-file').disabled);
+    const filename='<img src=x onerror=syntheticInjection=true>.png';
+    await page.locator('#demo-file').setInputFiles({name:filename,mimeType:'image/png',buffer:Buffer.from('synthetic upload bytes')});
+    assert.equal(await page.locator('#demo-file').isDisabled(),true);
+    await page.evaluate(()=>window.exifUploadDone());
+    await page.waitForFunction(()=>document.querySelector('#demo-link a') && !document.querySelector('#demo-file').disabled);
+    assert.ok((await page.locator('#demo-link a').innerText()).endsWith('/'+filename));
+    assert.equal(await page.locator('#demo-link a').getAttribute('href'),origin+'/fixture-upload.png');
+    assert.equal(await page.locator('#demo-link img').count(),0);
+    await page.evaluate(value=>window.exifMetadataHandler({val:()=>({description:value})}),payload);
+    assert.ok((await page.locator('#demo-metadata').innerText()).includes('Synthetic café'));
+    assert.equal(await page.locator('#demo-metadata img').count(),0);
+    assert.equal(await page.evaluate(()=>window.exifMetadataPath),await page.evaluate(()=>window.exifPath.replace(/\./g,'*')));
+    await page.screenshot({path:'test-results/exif-safe-content-'+layout+'.png',fullPage:true});
+    await page.evaluate(()=>{window.exifNextUrl='javascript:window.syntheticInjection=true';});
+    await page.locator('#demo-file').setInputFiles({name:'unsafe-url.png',mimeType:'image/png',buffer:Buffer.from('synthetic upload bytes')});
+    assert.equal(await page.locator('#demo-file').isDisabled(),true);
+    assert.equal(await page.evaluate(()=>window.exifListenerStopped),true);
+    await page.evaluate(()=>window.exifUploadDone());
+    await page.waitForFunction(()=>document.querySelector('#demo-link').textContent==='Upload failed. Please try again.' && !document.querySelector('#demo-file').disabled);
+    assert.equal(await page.locator('#demo-link a').count(),0);
+    assert.deepEqual(errors,['Upload failed.']);errors.length=0;
+    await page.evaluate(()=>{window.exifNextUrl='https://synthetic.invalid/fixture-upload.png';});
+    await page.locator('#demo-file').setInputFiles({name:'recovered.png',mimeType:'image/png',buffer:Buffer.from('synthetic upload bytes')});
+    await page.evaluate(()=>window.exifUploadDone());
+    await page.waitForFunction(()=>document.querySelector('#demo-link a') && !document.querySelector('#demo-file').disabled);
+    assert.ok((await page.locator('#demo-link a').innerText()).endsWith('/recovered.png'));
    } else {
     assert.equal(await page.title(),'Okta sign-in demo');
     await page.waitForFunction(()=>window.widgetCalls===1);
@@ -105,7 +140,7 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
     await page.evaluate(()=>renderUserProfile(document.getElementById('user-info'),{displayName:'Synthetic café',email:'fixture@example.invalid',uid:'synthetic-id'}));
    }
    assert.equal(await page.evaluate(()=>!!window.syntheticInjection),false);
-   assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
+   assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);assert.deepEqual(warnings,[]);
    if(sample==='image-maker') {
     const width=await page.locator('.mdl-layout__content').evaluate(el=>({scroll:el.scrollWidth,client:el.clientWidth}));
     assert.ok(width.scroll<=width.client+1,'Image controls overflow their viewport');

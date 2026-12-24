@@ -120,3 +120,11 @@ canvas allocation. Ray requests allow 1 to 8 tracers with integer depths from
 zero and signed series keep finite drawing coordinates. The page shows the
 same limits and supports recovery after invalid input. These per-request
 limits do not provide aggregate rate limiting or a provider spending cap.
+
+The EXIF page inserts file names and metadata as text, rejects unsafe download
+URLs, and uses the documented
+[Storage getDownloadURL method](https://firebase.google.com/docs/reference/js/v8/firebase.storage.Reference#getdownloadurl).
+It disables upload selection while a request is pending and allows retry after
+failure. Synthetic desktop/mobile stories exercise the actual page with mocked
+Storage and Database responses. They do not upload a real photo, authenticate
+with Firebase, or establish deployed access rules.

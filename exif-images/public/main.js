@@ -35,7 +35,7 @@ function Demo() {
  */
 Demo.prototype.onAuthStateChanged = function (user) {
   if (user) {
-    console.log("Anonymous user signed-in.", user);
+    console.log("Anonymous user signed-in.");
     this.fileInput.disabled = false;
   } else {
     console.log(
@@ -50,10 +50,15 @@ Demo.prototype.onAuthStateChanged = function (user) {
  * Triggered when a user selects a file using the file picker.
  */
 Demo.prototype.handleFileSelect = function (e) {
-  this.fileInput.true = false;
   e.stopPropagation();
   e.preventDefault();
   var file = e.target.files[0];
+  if (!file) {
+    return;
+  }
+  this.fileInput.disabled = true;
+  this.linkContainer.replaceChildren();
+  this.metadataContainer.textContent = "";
 
   // If we were already listening for metadata from a previously uploaded file we stop listening.
   if (this.metadataRef) {
@@ -71,19 +76,22 @@ Demo.prototype.handleFileSelect = function (e) {
     .ref(filePath)
     .put(file, metadata)
     .then(
-      function (snapshot) {
-        console.log("Uploaded", snapshot.totalBytes, "bytes.");
-        var url = snapshot.metadata.downloadURLs[0];
-        console.log("File available at", url);
-        this.linkContainer.innerHTML =
-          '<a href="' + url + '">/' + filePath + "</a>";
+      async function (snapshot) {
+        const url = new URL(await snapshot.ref.getDownloadURL());
+        if (url.protocol !== "https:" || url.username || url.password) {
+          throw new Error("Invalid download URL");
+        }
+        const link = document.createElement("a");
+        link.href = url.href;
+        link.textContent = "/" + filePath;
+        this.linkContainer.replaceChildren(link);
         this.fileInput.disabled = false;
       }.bind(this),
     )
     .catch(
-      function (error) {
-        console.error("Upload failed:", error);
-        this.linkContainer.innerHTML = "";
+      function () {
+        console.error("Upload failed.");
+        this.linkContainer.textContent = "Upload failed. Please try again.";
         this.fileInput.disabled = false;
       }.bind(this),
     );
@@ -96,7 +104,7 @@ Demo.prototype.handleFileSelect = function (e) {
     "value",
     function (snapshot) {
       var metadata = snapshot.val();
-      this.metadataContainer.innerHTML = metadata
+      this.metadataContainer.textContent = metadata
         ? JSON.stringify(metadata, null, "  ")
         : "";
     }.bind(this),
