@@ -410,3 +410,12 @@ networking disabled. No sample code, credentials or source data is executed
 by that audit. A clean scan would cover only the formats it actually extracts;
 all newly introduced ecosystems and unresolved dependency trees need their own
 explicit validation before this broad refresh can be considered complete.
+
+The Node validation matrix uses exact Node 22.24.0 / 24.24.0 runtimes. Each
+workspace gets a clean frozen pnpm install with lifecycle and pnpmfile hooks
+disabled. Compilation and the reviewed offline tests then run in an unprivileged
+container with kernel networking disabled and no provider credential environment.
+The original online database test is not selected by the workspace test script.
+Dependency-consumer evidence supports parent upgrades before transitive overrides.
+This Node validation does not cover the newly added Dart/Python examples or prove
+that every cloud sample can be deployed. Those remain separate draft-PR gates.

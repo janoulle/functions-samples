@@ -1,0 +1,73 @@
+name: Isolated Node sample validation
+on:
+  pull_request:
+  push:
+    branches: [Node-8]
+permissions:
+  contents: read
+concurrency:
+  group: node-sample-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - samples: Node-1st-gen
+            node: 22.24.0
+          - samples: Node
+            node: 24.24.0
+    env:
+      CI: 'true'
+      npm_config_ignore_scripts: 'true'
+      npm_config_audit: 'false'
+      npm_config_fund: 'false'
+      SAMPLE_DIR: ${{ matrix.samples }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Verify the selected runtime and exact package-manager tool
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = "v${{ matrix.node }}"
+          npm install --prefix "$RUNNER_TEMP/pnpm-tool" --no-package-lock --ignore-scripts --no-audit --no-fund pnpm@10.34.6
+          echo "$RUNNER_TEMP/pnpm-tool/node_modules/.bin" >> "$GITHUB_PATH"
+          test "$($RUNNER_TEMP/pnpm-tool/node_modules/.bin/pnpm --version)" = 10.34.6
+      - name: Clean locked setup without lifecycle or pnpmfile hooks
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+          pnpm --dir "$SAMPLE_DIR" install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+      - name: Record dependency consumers before compatibility work
+        run: |
+          mkdir -p "$RUNNER_TEMP/dependency-consumers"
+          pnpm --dir "$SAMPLE_DIR" --recursive why @opentelemetry/core @opentelemetry/instrumentation-http @opentelemetry/propagator-jaeger @grpc/grpc-js zod cross-spawn domutils uuid glob minimatch serialize-javascript diff path-to-regexp --json > "$RUNNER_TEMP/dependency-consumers/why.json"
+      - name: Compile and run only reviewed offline tests with kernel networking disabled
+        run: |
+          set -euo pipefail
+          runtime_root="$(dirname "$(dirname "$(command -v node)")")"
+          tool_root="$RUNNER_TEMP/pnpm-tool"
+          docker pull node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
+          docker run --rm --network=none --user="$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=512 --memory=4g --cpus=2 \
+            --tmpfs /tmp:rw,nosuid,nodev,size=512m \
+            -e HOME=/tmp -e CI=true -e GCLOUD_PROJECT=synthetic-security-fixture -e npm_config_ignore_scripts=true -e npm_config_audit=false \
+            -e PATH="$runtime_root/bin:/usr/local/bin:/usr/bin:/bin" \
+            -e EXPECTED_NODE="v${{ matrix.node }}" -e SAMPLE_DIR="$SAMPLE_DIR" -e PNPM_CLI="$tool_root/node_modules/pnpm/bin/pnpm.cjs" \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:rw" -v "$runtime_root:$runtime_root:ro" -v "$tool_root:$tool_root:ro" \
+            -w "$GITHUB_WORKSPACE" \
+            node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 \
+            sh -euc 'test "$(node --version)" = "$EXPECTED_NODE"; node "$PNPM_CLI" --dir "$SAMPLE_DIR" --recursive --workspace-concurrency=1 run compile; node "$PNPM_CLI" --dir "$SAMPLE_DIR" --recursive --workspace-concurrency=1 run test'
+      - name: Preserve dependency-consumer evidence within this repository
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: dependency-consumers-${{ matrix.samples }}
+          path: ${{ runner.temp }}/dependency-consumers/
+          if-no-files-found: warn
