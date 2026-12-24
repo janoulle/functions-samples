@@ -26,10 +26,20 @@ jobs:
             cmp tooling/browser/node_modules/jquery/dist/jquery.min.js "$sample/public/vendor/jquery-3.8.0.min.js"
             cmp tooling/browser/node_modules/jquery/LICENSE.txt "$sample/public/vendor/LICENSE-jquery-3.8.0.txt"
           done
-      - name: Install the pinned browser only on this disposable runner
-        run: node tooling/browser/node_modules/playwright/cli.js install --with-deps firefox
-      - name: Exercise production message, profile and image consumers with synthetic content
-        run: node --test test/browser.test.mjs
+      - name: Exercise production consumers without network or provider credentials
+        run: |
+          set -euo pipefail
+          runtime_root="$(dirname "$(dirname "$(command -v node)")")"
+          image="mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199"
+          docker pull "$image"
+          mkdir -p test-results
+          docker run --rm --network=none --user="$(id -u):$(id -g)" --read-only --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=512 --memory=4g --cpus=2 --shm-size=512m \
+            --tmpfs /tmp:rw,nosuid,nodev,size=1g \
+            -e HOME=/tmp -e CI=true -e PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+            -e PATH="$runtime_root/bin:/usr/local/bin:/usr/bin:/bin" \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" -v "$GITHUB_WORKSPACE/test-results:$GITHUB_WORKSPACE/test-results:rw" -v "$runtime_root:$runtime_root:ro" \
+            -w "$GITHUB_WORKSPACE" "$image" \
+            sh -euc 'test "$(node --version)" = "v22.24.0"; node --test test/browser.test.mjs'
       - name: Preserve synthetic test screenshots in the existing repository audience
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

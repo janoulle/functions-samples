@@ -34,7 +34,8 @@ test('The email renderer still converts ordinary Unicode HTML to plain text',asy
   React.createElement('p',null,'Private fixture only'),
   React.createElement('a',{href:'https://example.invalid/synthetic'},'Fixture link')));
  const plain=await render(content,{plainText:true});
- assert.ok(plain.includes('café'));
+ // html-to-text intentionally uppercases heading text.
+ assert.ok(plain.toLowerCase().includes('café'));
  assert.ok(plain.includes('Private fixture only'));
  assert.ok(plain.includes('https://example.invalid/synthetic'));
  assert.ok(!plain.includes('<h1>'));

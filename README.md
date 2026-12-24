@@ -74,3 +74,11 @@ layout or cloud image generation. Message and profile fields are inserted as
 text. The image UI constructs DOM nodes and accepts only its own image routes.
 Other external web dependencies require separate review; the lockfile and
 copied-file scans alone do not cover them.
+
+The hosted browser tests run as a non-root process in an official, digest-pinned
+[Playwright container](https://playwright.dev/docs/docker). Kernel networking is
+disabled, the source is read-only, and only synthetic screenshots can be written.
+No sandbox-disable option or provider credential is passed. The CDN check also
+downloads the five explicitly named public browser scripts as data and scans
+those snapshots offline. Rolling URLs and unidentified bundled components remain
+a coverage limit; a scan result is not a provider sign-in or deployment test.
