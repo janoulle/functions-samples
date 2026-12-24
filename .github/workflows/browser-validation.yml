@@ -5,6 +5,9 @@ on:
     branches: [Node-8]
 permissions:
   contents: read
+concurrency:
+  group: synthetic-browser-validation-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   browser:
     runs-on: ubuntu-latest

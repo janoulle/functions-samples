@@ -28,7 +28,7 @@ test('Gaxios keeps its mocked request contract after transitive upgrades',async(
   const {Gaxios}=requireConsumer('gaxios');
   const client=new Gaxios({fetchImplementation:async(url,options)=>{
    count++;
-   assert.equal(new URL(typeof url==='string'?url:url.url).origin,'https://synthetic.invalid');
+   assert.equal(new URL(typeof url==='string'?url:(url.url || url.href)).origin,'https://synthetic.invalid');
    return new Response(JSON.stringify({synthetic:true}),{status:200,headers:{'content-type':'application/json'}});
   }});
   const result=await client.request({url:'https://synthetic.invalid/fixture',retry:false});
