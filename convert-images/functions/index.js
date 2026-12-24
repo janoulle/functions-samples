@@ -35,42 +35,35 @@ const JPEG_EXTENSION = ".jpg";
  * ImageMagick.
  */
 exports.imageToJPG = functions.storage.object().onFinalize(async (object) => {
+  if (typeof object.name !== "string" ||
+      typeof object.contentType !== "string" ||
+      !object.contentType.startsWith("image/") ||
+      object.contentType.startsWith("image/jpeg")) {
+    functions.logger.log("Image conversion skipped.");
+    return null;
+  }
   const filePath = object.name;
-  const baseFileName = path.basename(filePath, path.extname(filePath));
-  const fileDir = path.dirname(filePath);
-  const JPEGFilePath = path.normalize(
-    path.format({dir: fileDir, name: baseFileName, ext: JPEG_EXTENSION}),
-  );
-  const tempLocalFile = path.join(os.tmpdir(), filePath);
-  const tempLocalDir = path.dirname(tempLocalFile);
-  const tempLocalJPEGFile = path.join(os.tmpdir(), JPEGFilePath);
-
-  // Exit if this is triggered on a file that is not an image.
-  if (!object.contentType.startsWith("image/")) {
-    functions.logger.log("This is not an image.");
+  const parsed = path.posix.parse(filePath);
+  // Storage object keys are flat names. Do not normalize away their literal prefix.
+  const JPEGFilePath = path.posix.format({dir: parsed.dir, name: parsed.name, ext: JPEG_EXTENSION});
+  const extension = /^\.[a-zA-Z0-9]{1,10}$/.test(parsed.ext) ? parsed.ext : "";
+  const temporary = await fs.promises.mkdtemp(path.join(os.tmpdir(), "firebase-convert-"));
+  const tempLocalFile = path.join(temporary, "input" + extension);
+  const tempLocalJPEGFile = path.join(temporary, "output.jpg");
+  let stage = "download";
+  try {
+    const bucket = getStorage().bucket(object.bucket);
+    await bucket.file(filePath).download({destination: tempLocalFile});
+    stage = "conversion";
+    await runFile("convert", [tempLocalFile, tempLocalJPEGFile], {shell: false});
+    stage = "upload";
+    await bucket.upload(tempLocalJPEGFile, {destination: JPEGFilePath});
+    functions.logger.log("Converted image saved.");
     return null;
+  } catch {
+    // Child-process output and storage errors can contain private image details.
+    throw new Error("Image conversion failed at " + stage + ".");
+  } finally {
+    await fs.promises.rm(temporary, {recursive: true, force: true});
   }
-
-  // Exit if the image is already a JPEG.
-  if (object.contentType.startsWith("image/jpeg")) {
-    functions.logger.log("Already a JPEG.");
-    return null;
-  }
-
-  const bucket = getStorage().bucket(object.bucket);
-  // Create the temp directory where the storage file will be downloaded.
-  await fs.promises.mkdir(tempLocalDir, {recursive: true});
-  // Download file from bucket.
-  await bucket.file(filePath).download({destination: tempLocalFile});
-  functions.logger.log("The file has been downloaded to", tempLocalFile);
-  // Convert the image to JPEG using ImageMagick.
-  await runFile("convert", [tempLocalFile, tempLocalJPEGFile], {shell: false});
-  functions.logger.log("JPEG image created at", tempLocalJPEGFile);
-  // Uploading the JPEG image.
-  await bucket.upload(tempLocalJPEGFile, {destination: JPEGFilePath});
-  functions.logger.log("JPEG image uploaded to Storage at", JPEGFilePath);
-  // Once the image has been converted delete the local files to free up disk space.
-  fs.unlinkSync(tempLocalJPEGFile);
-  fs.unlinkSync(tempLocalFile);
-  return null;
 });

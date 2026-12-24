@@ -30,7 +30,10 @@ names are submitted to an online scanner.
 
 The two image examples use Node's standard promisified execFile API with the
 shell disabled. They no longer require the obsolete child-process-promise /
-cross-spawn chain. EXIF contents are not written to logs. Current Resend replaces
+cross-spawn chain. Image inputs use fresh private temporary directories and fixed local basenames.
+Cloud object keys are kept literal; parent segments are not normalized into a
+different storage prefix. Cleanup runs on success and failure. Child output is
+not included in error messages. EXIF contents are not written to logs. Current Resend replaces
 its older bundled rendering graph; transitive override floors require real
 consumer tests and a clean audit. Provider use and external binaries still need
 separate verification before deployment.

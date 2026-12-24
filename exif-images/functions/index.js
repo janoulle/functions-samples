@@ -17,7 +17,6 @@
 
 const functions = require("firebase-functions/v1");
 const fs = require("fs");
-const crypto = require("crypto");
 const path = require("path");
 const os = require("os");
 
@@ -36,34 +35,33 @@ const gcs = new Storage();
  * output of ImageMagick's `identify -verbose`) is saved in the Realtime Database.
  */
 exports.metadata = functions.storage.object().onFinalize(async (object) => {
-  const filePath = object.name;
-
-  // Create random filename with same extension as uploaded file.
-  const randomFileName =
-    crypto.randomBytes(20).toString("hex") + path.extname(filePath);
-  const tempLocalFile = path.join(os.tmpdir(), randomFileName);
-
-  // Exit if this is triggered on a file that is not an image.
-  if (!object.contentType.startsWith("image/")) {
-    functions.logger.log("This is not an image.");
+  if (typeof object.name !== "string" ||
+      typeof object.contentType !== "string" ||
+      !object.contentType.startsWith("image/")) {
+    functions.logger.log("Image metadata extraction skipped.");
     return null;
   }
-
-  let metadata;
-  // Download file from bucket.
-  const bucket = gcs.bucket(object.bucket);
-  await bucket.file(filePath).download({destination: tempLocalFile});
-  // Get Metadata from image.
-  const result = await runFile("identify", ["-verbose", tempLocalFile], {shell: false, encoding: "utf8"});
-  // Save metadata to realtime datastore.
-  metadata = imageMagickOutputToObject(result.stdout);
-  const safeKey = makeKeyFirebaseCompatible(filePath);
-  await getDatabase().ref(safeKey).set(metadata);
-  functions.logger.log("Image metadata saved.");
-  // Cleanup temp directory after metadata is extracted
-  // Remove the file from temp directory
-  await fs.unlinkSync(tempLocalFile);
-  return functions.logger.log("cleanup successful!");
+  const filePath = object.name;
+  const suffix = path.posix.extname(filePath);
+  const extension = /^\.[a-zA-Z0-9]{1,10}$/.test(suffix) ? suffix : "";
+  const temporary = await fs.promises.mkdtemp(path.join(os.tmpdir(), "firebase-exif-"));
+  const tempLocalFile = path.join(temporary, "input" + extension);
+  let stage = "download";
+  try {
+    await gcs.bucket(object.bucket).file(filePath).download({destination: tempLocalFile});
+    stage = "extraction";
+    const result = await runFile("identify", ["-verbose", tempLocalFile], {shell: false, encoding: "utf8"});
+    stage = "parsing";
+    const metadata = imageMagickOutputToObject(result.stdout);
+    stage = "storage";
+    await getDatabase().ref(makeKeyFirebaseCompatible(filePath)).set(metadata);
+    functions.logger.log("Image metadata saved.");
+    return null;
+  } catch {
+    throw new Error("Image metadata processing failed at " + stage + ".");
+  } finally {
+    await fs.promises.rm(temporary, {recursive: true, force: true});
+  }
 });
 
 /**

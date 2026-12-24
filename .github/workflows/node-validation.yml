@@ -60,7 +60,7 @@ jobs:
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:rw" -v "$runtime_root:$runtime_root:ro" -v "$tool_root:$tool_root:ro" \
             -w "$GITHUB_WORKSPACE" \
             node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 \
-            sh -euc 'test "$(node --version)" = "$EXPECTED_NODE"; node "$PNPM_CLI" run compile:samples; node "$PNPM_CLI" run test:samples'
+            sh -euc 'test "$(node --version)" = "$EXPECTED_NODE"; node "$PNPM_CLI" run compile:samples; node "$PNPM_CLI" run test:samples; node "$PNPM_CLI" run test:security'
       - name: Preserve dependency-consumer evidence within this repository
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
