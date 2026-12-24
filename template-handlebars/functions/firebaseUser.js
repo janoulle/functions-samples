@@ -37,14 +37,14 @@ async function validateFirebaseIdToken (req, res, next) {
  * Returns a Promise with the Firebase ID Token if found in the Authorization or the __session cookie.
  */
 function getIdTokenFromRequest(req, res) {
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+  if (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ') && req.headers.authorization.slice(7)) {
     console.log('Found "Authorization" header');
     // Read the ID Token from the Authorization header.
     return Promise.resolve(req.headers.authorization.split('Bearer ')[1]);
   }
   return new Promise((resolve, reject) => {
     cookieParser(req, res, () => {
-      if (req.cookies && req.cookies.__session) {
+      if (req.cookies && typeof req.cookies.__session === 'string' && req.cookies.__session) {
         console.log('Found "__session" cookie');
         // Read the ID Token from cookie.
         resolve(req.cookies.__session);
@@ -62,9 +62,9 @@ async function addDecodedIdTokenToRequest(idToken, req) {
   try {
     const decodedIdToken = await admin.auth().verifyIdToken(idToken);
     req.user = decodedIdToken;
-    console.log('ID Token correctly decoded', decodedIdToken);
+    console.log('ID Token correctly decoded');
   } catch (error) {
-    console.error('Error while verifying Firebase ID token:', error);
+    console.error('Firebase ID token verification failed.');
   }
 }
 
