@@ -35,13 +35,7 @@ jobs:
           test "$($RUNNER_TEMP/pnpm-tool/node_modules/.bin/pnpm --version)" = 10.34.6
       - name: Clean locked setup without lifecycle or pnpmfile hooks
         run: |
-          pnpm install --lockfile-only --ignore-scripts --ignore-pnpmfile
           pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
-      - name: Preserve the reviewed dependency lock candidate
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: first-generation-lock-candidate
-          path: pnpm-lock.yaml
       - name: Record dependency consumers before compatibility work
         run: |
           mkdir -p "$RUNNER_TEMP/dependency-consumers"
