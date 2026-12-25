@@ -86,9 +86,12 @@ async function getFirebaseUser(req, res, next) {
 // https://expressjs.com/en/4x/api.html
 const app = require('express')();
 
-// We'll enable CORS support to allow the function to be invoked
-// from our app client-side.
-app.use(require('cors')({origin: true}));
+// The browser uses the same-origin Firebase Hosting route.
+// Authentication responses must not be cached or shared with other origins.
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 
 // Then we'll also use a special 'getFirebaseUser' middleware which
 // verifies the Authorization header and adds a `user` field to the
@@ -97,7 +100,7 @@ app.use(require('cors')({origin: true}));
 app.use(getFirebaseUser);
 
 // Add a route handler to the app to generate the secured key
-app.get('/', (req, res) => {
+app.get(['/', '/search-key'], (req, res) => {
   // Create the params object as described in the Algolia documentation:
   // https://www.algolia.com/doc/guides/security/api-keys/#generating-api-keys
   const params = {

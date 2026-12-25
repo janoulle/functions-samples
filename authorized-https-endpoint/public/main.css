@@ -45,4 +45,6 @@ h3 {
 }
 #demo-signed-in-card {
   width: 600px;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
 }

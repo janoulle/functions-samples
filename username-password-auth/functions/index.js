@@ -17,9 +17,6 @@
 
 const functions = require('firebase-functions');
 
-// CORS Express middleware to enable CORS Requests.
-const cors = require('cors')({origin: true});
-
 // Firebase Setup
 const admin = require('firebase-admin');
 const serviceAccount = require('./service-account.json');
@@ -38,9 +35,9 @@ const basicAuthRequest = require('request');
  * If authentication fails return a 401 response.
  * If the request is badly formed return a 400 response.
  * If the request method is unsupported (not POST) return a 403 response.
- * If an error occurs log the details and return a 500 response.
+ * If an error occurs log a generic message and return a 500 response.
  */
-exports.auth = functions.https.onRequest((req, res) => {
+exports.auth = functions.https.onRequest(async (req, res) => {
   const handleError = () => {
     console.error('Authentication failed.');
     return res.sendStatus(500);
@@ -49,22 +46,18 @@ exports.auth = functions.https.onRequest((req, res) => {
     console.log({event: 'demo-auth-response', status: status});
     return body ? res.status(status).json(body) : res.sendStatus(status);
   };
+  // The browser uses the same-origin Firebase Hosting /auth rewrite.
+  // Other sites receive no permission to read authentication responses.
   try {
-    return cors(req, res, async () => {
-      try {
-        if (req.method !== 'POST') return handleResponse(403);
-        const username = req.body && req.body.username;
-        const password = req.body && req.body.password;
-        if (typeof username !== 'string' || !username ||
-            typeof password !== 'string' || !password) return handleResponse(400);
-        const valid = await authenticate(username, password);
-        if (!valid) return handleResponse(401);
-        const firebaseToken = await admin.auth().createCustomToken(username);
-        return handleResponse(200, {token: firebaseToken});
-      } catch (error) {
-        return handleError();
-      }
-    });
+    if (req.method !== 'POST') return handleResponse(403);
+    const username = req.body && req.body.username;
+    const password = req.body && req.body.password;
+    if (typeof username !== 'string' || !username ||
+        typeof password !== 'string' || !password) return handleResponse(400);
+    const valid = await authenticate(username, password);
+    if (!valid) return handleResponse(401);
+    const firebaseToken = await admin.auth().createCustomToken(username);
+    return handleResponse(200, {token: firebaseToken});
   } catch (error) {
     return handleError();
   }

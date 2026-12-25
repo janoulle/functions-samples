@@ -11,29 +11,38 @@
   See the License for the specific language governing permissions and
   limitations under the License
 -->
-<html> 
+<html lang="en">
     <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Full Text Search via Algolia and Cloud Firestore</title>
         <style>
             #content > * {
-                width: 600px;
+                width: 100%;
+                max-width: 600px;
+                box-sizing: border-box;
                 clear: both;
             }
 
             #results {
                 min-height: 20px;
                 border: 1px solid #ccc;
+                white-space: pre-wrap;
+                overflow-wrap: anywhere;
             }
         </style>
     </head>
     <body>
         <div id="content">
+            <label for="note-text">Note text</label>
             <textarea id="note-text"></textarea>
             <button id="do-add-note">Add Note to Firestore / Algolia</button>
             <br /><br />
+            <label for="query-text">Search notes</label>
             <input type="text" id="query-text" placeholder="Search your notes..." />
             <button id="do-query">Search</button>
             <br />
+            <p id="status" role="status" aria-live="polite"></p>
             <h3>Results</h3>
             <pre id="results">
 

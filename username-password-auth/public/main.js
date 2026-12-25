@@ -15,13 +15,6 @@
  */
 'use strict';
 
-/**
- * Returns the ID of the Firebase project.
- */
-function getFirebaseProjectId() {
-  return firebase.app().options.authDomain.split('.')[0];
-}
-
 // Initializes the Demo.
 function Demo() {
   document.addEventListener('DOMContentLoaded', function() {
@@ -83,7 +76,7 @@ Demo.prototype.signIn = function() {
   req.onerror = function() {
     err.innerText = 'Network error in Firebase Cloud Function call see developer console for details';
   };
-  var url = 'https://us-central1-' + getFirebaseProjectId() + '.cloudfunctions.net/auth';
+  var url = '/auth';
   req.open('POST', url, true);
   req.setRequestHeader('Content-Type', 'application/json');
   req.send(JSON.stringify({

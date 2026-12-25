@@ -6,7 +6,7 @@
 
 This branch preserves historical examples. Node 8 and the application dependencies are obsolete. Do not deploy these samples unchanged. Repository tests do not prove that a deployed project is safe.
 
-The search-key endpoint waits for Firebase token verification and uses the verified user ID. It quotes the user ID as one search-filter value. The authorized greeting returns profile names as plain text. These examples and the sign-in template omit token claims and provider errors from their logs. The template keeps its existing anonymous view.
+The authorized greeting returns profile names as plain text. That example and the sign-in template omit token claims and provider errors from their logs. The template keeps its existing anonymous view. The search endpoint waits for verified identity and quotes its user ID as one filter value. Its bundled client uses a same-origin Hosting route, renders results as text and shows generic failures.
 
 The existing hosted Legacy handler safety workflow runs synthetic handler tests and desktop/mobile browser checks in containers with networking disabled. It does not use Firebase credentials or test a deployed project. Before deployment, select allowed browser origins, service-wide request limits and cost limits. Per-request input bounds do not supply those controls. Algolia facet values ignore case; a production access policy must also account for case-sensitive user IDs and the search key/index permissions. The synthetic tests do not validate a live Algolia index.
 

@@ -14,95 +14,86 @@
  * limitations under the License.
  */
 
-var PROJECT_ID = ''          // Required - your Firebase project ID
 var ALGOLIA_APP_ID = '';     // Required - your Algolia app ID
-var ALGOLIA_SEARCH_KEY = ''; // Optional - Only used for unauthenticated search
+var ALGOLIA_SEARCH_KEY = ''; // Optional - use only for an explicitly public index
 
 function unauthenticated_search(query) {
-
-  // [START search_index_unsecure]
-  var client = algoliasearch(ALGOLIA_APP_ID, ALGOLIA_SEARCH_KEY);
-  var index = client.initIndex('notes');
-
-  // Perform an Algolia search:
-  // https://www.algolia.com/doc/api-reference/api-methods/search/
-  index
-    .search({
-      query
-    })
-    .then(function(responses) {
-      // Response from Algolia:
-      // https://www.algolia.com/doc/api-reference/api-methods/search/#response-format
-      console.log(responses.hits);
-    });
-  // [END search_index_unsecure]
+  var index = algoliasearch(ALGOLIA_APP_ID, ALGOLIA_SEARCH_KEY).initIndex('notes');
+  return index.search({query}).then(function(response) {
+    return response.hits;
+  });
 }
 
 function authenticated_search(query) {
-  var client;
-  var index;
-  // [START search_index_secure]
-  // Use Firebase Authentication to request the underlying token
   return firebase.auth().currentUser.getIdToken()
     .then(function(token) {
-      // The token is then passed to our getSearchKey Cloud Function
-      return fetch('https://us-central1-' + PROJECT_ID + '.cloudfunctions.net/getSearchKey/', {
-          headers: { Authorization: 'Bearer ' + token }
-      });
+      return fetch('/search-key', {headers: {Authorization: 'Bearer ' + token}});
     })
     .then(function(response) {
-      // The Fetch API returns a stream, which we convert into a JSON object.
+      if (!response.ok) throw new Error('Search authorization failed.');
       return response.json();
     })
     .then(function(data) {
-      // Data will contain the restricted key in the `key` field.
-      client = algoliasearch(ALGOLIA_APP_ID, data.key);
-      index = client.initIndex('notes');
-
-      // Perform the search as usual.
-      return index.search({query});
+      if (!data || typeof data.key !== 'string' || !data.key) {
+        throw new Error('Search authorization failed.');
+      }
+      return algoliasearch(ALGOLIA_APP_ID, data.key).initIndex('notes').search({query});
     })
-    .then(function(responses) {
-      // Finally, use the search 'hits' returned from Algolia.
-      return responses.hits;
+    .then(function(response) {
+      return response.hits;
     });
-  // [END search_index_secure]
 }
 
 function search(query) {
-  if (!PROJECT_ID) {
-    console.warn('Please set PROJECT_ID in /index.js!');
-  } else if (!ALGOLIA_APP_ID) {
-    console.warn('Please set ALGOLIA_APP_ID in /index.js!');
-  } else if (ALGOLIA_SEARCH_KEY) {
-    console.log('Performing unauthenticated search...');
-    return unauthenticated_search(query);
-  } else {
-    return firebase.auth().signInAnonymously()
-      .then(function() {
-        return authenticated_search(query).catch(function(err) {
-          console.warn(err);
-        });
-      }).catch(function(err) {
-        console.warn(err);
-        console.warn('Please enable Anonymous Authentication in your Firebase Project!');
-      });
-  }
+  if (!ALGOLIA_APP_ID) return Promise.reject(new Error('Search is not configured.'));
+  if (ALGOLIA_SEARCH_KEY) return unauthenticated_search(query);
+  var auth = firebase.auth();
+  return (auth.currentUser ? Promise.resolve() : auth.signInAnonymously())
+    .then(function() { return authenticated_search(query); });
 }
 
-// Other code to wire up the buttons and textboxes.
+function setStatus(message) {
+  document.querySelector('#status').textContent = message;
+}
 
-document.querySelector('#do-add-note').addEventListener('click', function() {
-  firebase.firestore().collection('notes').add({
-    author: [firebase.auth().currentUser.uid],
-    text: document.querySelector('#note-text').value
-  }).then(function() {
-    document.querySelector('#note-text').value = '';
-  });
+function setBusy(busy) {
+  document.querySelector('#do-query').disabled = busy;
+  document.querySelector('#do-add-note').disabled = busy;
+  document.querySelector('#content').setAttribute('aria-busy', String(busy));
+}
+
+document.querySelector('#do-add-note').addEventListener('click', async function() {
+  var input = document.querySelector('#note-text');
+  var text = input.value;
+  if (!text.trim()) { setStatus('Enter a note first.'); return; }
+  setBusy(true);
+  setStatus('Saving note...');
+  try {
+    var auth = firebase.auth();
+    if (!auth.currentUser) await auth.signInAnonymously();
+    await firebase.firestore().collection('notes').add({author: [auth.currentUser.uid], text});
+    if (input.value === text) input.value = '';
+    setStatus('Note saved.');
+  } catch (error) {
+    setStatus('Could not save the note. Please try again.');
+  } finally {
+    setBusy(false);
+  }
 });
 
-document.querySelector('#do-query').addEventListener('click', function() {
-  search(document.querySelector('#query-text').value).then(function(hits) {
-    document.querySelector('#results').innerHTML = JSON.stringify(hits, null, 2);
-  });
+document.querySelector('#do-query').addEventListener('click', async function() {
+  var results = document.querySelector('#results');
+  results.textContent = '';
+  if (!ALGOLIA_APP_ID) { setStatus('Set ALGOLIA_APP_ID in index.js before searching.'); return; }
+  setBusy(true);
+  setStatus('Searching...');
+  try {
+    var hits = await search(document.querySelector('#query-text').value);
+    results.textContent = JSON.stringify(hits, null, 2);
+    setStatus('Search complete.');
+  } catch (error) {
+    setStatus('Search failed. Please try again.');
+  } finally {
+    setBusy(false);
+  }
 });

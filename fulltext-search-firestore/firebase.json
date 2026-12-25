@@ -1,5 +1,11 @@
 {
-    "hosting": {
-        "public": "public"
-    }
+  "hosting": {
+    "public": "public",
+    "rewrites": [
+      {
+        "source": "/search-key",
+        "function": "getSearchKey"
+      }
+    ]
+  }
 }
