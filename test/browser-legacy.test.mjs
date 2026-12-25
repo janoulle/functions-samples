@@ -383,3 +383,141 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
   t.diagnostic('Firefox enforces missing CORS grants for a credentialed cookie read and a Bearer-token preflight across two loopback origins. A fixed anonymous-read control succeeds. Direct authenticated non-browser access still works; CORS does not stop requests or replace authentication.');
  });
 }
+
+
+// Hosting routing is modeled from the tracked configuration. Provider SDKs,
+// credentials and HTTP-bin transport are fixtures; the browser and HTTP are real.
+async function usernameAuthServers(t) {
+ const calls={requests:[],tokens:[],logs:[]};
+ const modules={
+  'firebase-functions':{https:{onRequest:fn=>fn}},
+  'firebase-admin':{initializeApp(){},credential:{cert:()=>({})},auth:()=>({createCustomToken:async name=>{
+   calls.tokens.push(name);return 'synthetic-custom-token';
+  }})},
+  './service-account.json':{},
+  request:(url,options,callback)=>{
+   assert.equal(new URL(url).origin,'https://httpbin.org');
+   assert.equal(options.followRedirect,false);assert.equal(options.followAllRedirects,false);
+   calls.requests.push({url,options});
+   callback(null,{statusCode:options.auth.pass==='synthetic-right-password'?200:401},'Synthetic response');
+  },
+ };
+ const exports={};
+ vm.runInNewContext(await readFile('username-password-auth/functions/index.js','utf8'),{
+  exports,process:{env:{GCLOUD_PROJECT:'synthetic'}},
+  console:{log:(...args)=>calls.logs.push(args),error:(...args)=>calls.logs.push(args)},
+  require:name=>{assert.ok(Object.hasOwn(modules,name),'Unexpected fixture module '+name);return modules[name];},
+ },{filename:'username-password-auth/functions/index.js',timeout:1000});
+ const config=JSON.parse(await readFile('username-password-auth/firebase.json','utf8'));
+ assert.equal(config.hosting.public,'public');
+ const rewrite=config.hosting.rewrites.find(rule=>rule.source==='/auth');
+ assert.equal(rewrite?.function,'auth');
+ const server=http.createServer(async(req,res)=>{
+  try {
+   const url=new URL(req.url,'http://fixture.invalid');
+   if(['/', '/main.js','/main.css','/firebase-logo.png'].includes(url.pathname)) {
+    const name=url.pathname==='/'?'index.html':url.pathname.slice(1);
+    let body=await readFile(resolve(root,'username-password-auth/public',name));
+    if(name==='index.html')body=fixtureHtml(body.toString());
+    res.setHeader('Content-Type',{'index.html':'text/html','main.js':'application/javascript','main.css':'text/css','firebase-logo.png':'image/png'}[name]);
+    res.end(body);return;
+   }
+   if(url.pathname==='/public-control') {
+    res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Content-Type','text/plain');
+    res.end('Synthetic public control');return;
+   }
+   if(url.pathname!==rewrite.source){res.statusCode=404;res.end('Not found');return;}
+   let body='';for await(const chunk of req){body+=chunk;if(body.length>4096)throw Error('Synthetic body too large');}
+   req.body=body?JSON.parse(body):undefined;
+   res.status=code=>{res.statusCode=code;return res;};
+   res.sendStatus=code=>{res.statusCode=code;res.end(String(code));return res;};
+   res.json=value=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value));return res;};
+   await exports.auth(req,res);
+  } catch {
+   res.statusCode=400;res.end('Synthetic invalid request');
+  }
+ });
+ const other=http.createServer((req,res)=>{
+  res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Other origin</title><h1>Other origin</h1>');
+ });
+ for(const item of [server,other]) {
+  await new Promise((resolve,reject)=>{item.once('error',reject);item.listen(0,'127.0.0.1',resolve);});
+  t.after(async()=>{item.closeAllConnections();await new Promise(resolve=>item.close(resolve));});
+ }
+ return {appOrigin:'http://127.0.0.1:'+server.address().port,otherOrigin:'http://127.0.0.1:'+other.address().port,calls};
+}
+for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},mobile:{width:390,height:844}})) {
+ test('username/password page retries and signs in through its same-origin rewrite: '+layout,{timeout:90000},async t=>{
+  await mkdir('test-results',{recursive:true});
+  const {appOrigin,otherOrigin,calls}=await usernameAuthServers(t);
+  const {context,unexpected}=await authorizedBrowserContext(t,viewport,[appOrigin,otherOrigin]);
+  await context.addInitScript(()=>{
+   let listener;
+   const auth={currentUser:null,
+    onAuthStateChanged(fn){listener=fn;fn(null);},
+    async signInWithCustomToken(token){
+     if(token!=='synthetic-custom-token')throw Error('Unexpected synthetic token');
+     auth.currentUser={uid:'synthetic-user',displayName:'Synthetic User'};listener(auth.currentUser);
+    },
+    async signOut(){auth.currentUser=null;listener(null);},
+   };
+   window.firebase={auth:()=>auth,app:()=>({options:{authDomain:'synthetic.firebaseapp.com'}})};
+  });
+  const page=await context.newPage(),errors=[],warnings=[],authRequests=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',message=>{if(message.type()==='error')errors.push(message.text());if(message.type()==='warning')warnings.push(message.text());});
+  page.on('request',request=>{if(new URL(request.url()).pathname==='/auth')authRequests.push({url:request.url(),method:request.method(),body:request.postDataJSON()});});
+  await page.goto(appOrigin+'/');assert.equal(new URL(page.url()).origin,appOrigin);
+  assert.equal(await page.title(),'Firebase Functions demo to Sign In with username/password');
+  assert.ok((await page.locator('body').innerText()).includes('Sign in with username/password demo'));
+  assert.equal(await page.locator('nextjs-portal,vite-error-overlay').count(),0);
+  assert.equal(await page.locator('#demo-signed-out-card').isVisible(),true);
+  await page.getByLabel('Username',{exact:true}).fill('synthetic-user');
+  await page.getByLabel('Password',{exact:true}).fill('synthetic-wrong-password');
+  await page.getByRole('button',{name:/Sign in$/,exact:false}).click();
+  await page.waitForFunction(()=>document.querySelector('#demo-sign-in-error').textContent==='Invalid username or password');
+  assert.equal(await page.locator('#demo-signed-in-card').isVisible(),false);assert.equal(calls.tokens.length,0);
+  await page.getByLabel('Password',{exact:true}).fill('synthetic-right-password');
+  await page.getByRole('button',{name:/Sign in$/,exact:false}).click();
+  await page.waitForFunction(()=>document.querySelector('#demo-signed-in-card').style.display==='block');
+  assert.equal(await page.locator('#demo-name-container').innerText(),'Synthetic User');
+  assert.equal(await page.locator('#demo-uid-container').innerText(),'synthetic-user');
+  assert.equal(await page.locator('#demo-sign-in-error').innerText(),'');
+  assert.equal(authRequests.length,2);assert.ok(authRequests.every(r=>r.url===appOrigin+'/auth'&&r.method==='POST'));
+  assert.deepEqual(authRequests.map(r=>r.body),[{username:'synthetic-user',password:'synthetic-wrong-password'},{username:'synthetic-user',password:'synthetic-right-password'}]);
+  assert.deepEqual(calls.tokens,['synthetic-user']);
+  const dimensions=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth}));
+  assert.ok(dimensions.document<=dimensions.viewport+1,'The signed-in page must fit the viewport.');
+  await page.screenshot({path:'test-results/username-same-origin-'+layout+'.png',fullPage:true});
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#demo-signed-out-card').style.display==='block');
+  assert.equal(await page.locator('#demo-signed-in-card').isVisible(),false);
+  assert.deepEqual(errors,[]);assert.deepEqual(warnings,[]);assert.deepEqual(unexpected,[]);
+  for(const secret of ['synthetic-wrong-password','synthetic-right-password','synthetic-custom-token'])assert.ok(!JSON.stringify(calls.logs).includes(secret));
+  t.diagnostic('Actual username page/handler and tracked Hosting route: invalid credentials, retry, successful token exchange and sign-out. No real service-account file, SDK authentication, HTTP-bin call, provider account or deployment was used. Remote theme/SDK scripts are omitted.');
+ });
+ test('another browser origin cannot read or preflight the username token exchange: '+layout,{timeout:90000},async t=>{
+  const {appOrigin,otherOrigin,calls}=await usernameAuthServers(t);
+  const {context,unexpected}=await authorizedBrowserContext(t,viewport,[appOrigin,otherOrigin]);
+  const page=await context.newPage(),errors=[],messages=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',message=>{if(['error','warning'].includes(message.type()))messages.push(message.text());});
+  await page.goto(otherOrigin);assert.equal(await page.title(),'Other origin');
+  const result=await page.evaluate(async api=>{
+   const control=await fetch(api+'/public-control',{credentials:'omit'});
+   let blocked=false;
+   try{await fetch(api+'/auth',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'synthetic-user',password:'synthetic-right-password'})});}
+   catch{blocked=true;}
+   return {control:await control.text(),blocked};
+  },appOrigin);
+  assert.deepEqual(result,{control:'Synthetic public control',blocked:true});
+  assert.equal(calls.requests.length,0);assert.equal(calls.tokens.length,0);
+  const direct=await fetch(appOrigin+'/auth',{method:'POST',headers:{Origin:otherOrigin,'Content-Type':'application/json'},body:JSON.stringify({username:'synthetic-user',password:'synthetic-right-password'})});
+  assert.equal(direct.status,200);assert.deepEqual(await direct.json(),{token:'synthetic-custom-token'});
+  assert.equal(direct.headers.get('access-control-allow-origin'),null);
+  assert.equal(direct.headers.get('access-control-allow-credentials'),null);
+  assert.deepEqual(calls.tokens,['synthetic-user']);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+  assert.ok(messages.length>=1&&messages.every(value=>value.includes(appOrigin)&&/Cross-Origin Request Blocked/.test(value)&&/Access-Control-Allow-Origin|CORS/i.test(value)));
+  t.diagnostic('Firefox enforces the cross-origin JSON preflight boundary. The public control and direct credential-bearing non-browser exchange still work. CORS is a browser response policy, not authentication or rate limiting.');
+ });
+}
