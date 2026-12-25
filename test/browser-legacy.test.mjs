@@ -267,11 +267,11 @@ async function authorizedGreetingServers(t) {
  const server=http.createServer(async(req,res)=>{
   try {
    const url=new URL(req.url,'http://fixture.invalid');
-   if(['/', '/main.js','/main.css'].includes(url.pathname)) {
+   if(['/', '/main.js','/main.css','/firebase-logo.png'].includes(url.pathname)) {
     const name=url.pathname==='/'?'index.html':url.pathname.slice(1);
     let body=await readFile(resolve(root,'authorized-https-endpoint/public',name));
     if(name==='index.html')body=fixtureHtml(body.toString());
-    res.setHeader('Content-Type',{'index.html':'text/html','main.js':'application/javascript','main.css':'text/css'}[name]);
+    res.setHeader('Content-Type',{'index.html':'text/html','main.js':'application/javascript','main.css':'text/css','firebase-logo.png':'image/png'}[name]);
     res.end(body);return;
    }
    if(url.pathname==='/public-control') {
@@ -345,6 +345,8 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
   assert.equal(await page.locator('#demo-url').innerText(),appOrigin+'/hello');
   assert.equal(await page.locator('#demo-url-cookie').innerText(),appOrigin+'/hello');
   assert.equal(verified.length,2);
+  const dimensions=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth}));
+  assert.ok(dimensions.document<=dimensions.viewport+1,'The signed-in page must not scroll horizontally.');
   await page.screenshot({path:'test-results/authorized-same-origin-'+layout+'.png',fullPage:true});
   await page.getByRole('button',{name:'Sign out',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('#demo-signed-out-card').style.display==='block');
