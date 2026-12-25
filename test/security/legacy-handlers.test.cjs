@@ -142,7 +142,7 @@ function authorizedIdentityFixture(verify) {
  const modules={
   'firebase-functions':{https:{onRequest:fn=>fn}},
   'firebase-admin':{initializeApp(){},auth:()=>({verifyIdToken:token=>{calls.verified.push(token);return verify(token);}})},
-  express:()=>app,cors:()=>((req,res,next)=>next()),'cookie-parser':()=>((req,res,next)=>next()),
+  express:()=>app,'cookie-parser':()=>((req,res,next)=>next()),
  };
  const exports=load('authorized-https-endpoint/functions/index.js',modules,{console:{log:(...args)=>calls.logs.push(args),error:(...args)=>calls.logs.push(args)}});
  assert.equal(exports.app,app);

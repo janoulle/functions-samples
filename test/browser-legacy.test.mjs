@@ -134,7 +134,7 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
   const modules={
    'firebase-functions':{https:{onRequest:fn=>fn}},
    'firebase-admin':{initializeApp(){},auth:()=>({verifyIdToken:async()=>({uid:'synthetic',name})})},
-   express:()=>app,cors:()=>((req,res,next)=>next()),'cookie-parser':()=>((req,res,next)=>next()),
+   express:()=>app,'cookie-parser':()=>((req,res,next)=>next()),
   };
   const exports={};
   vm.runInNewContext(await readFile('authorized-https-endpoint/functions/index.js','utf8'),{
@@ -235,5 +235,151 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
   assert.ok(messages.every(value=>value.includes(clockOrigin)&&/Cross-Origin Request Blocked/.test(value)&&/Credential.*not supported|credentials/i.test(value)));
   t.diagnostic('Real cors 2.8.6 and actual clock handlers across two loopback origins inside the network-disabled hosted container. Firebase/Express transport and date formatting are fixtures; no deployed service or credential was used.');
+ });
+}
+
+
+// Actual authorization source and page, using the same fixed-source fixtures as
+// the existing regressions. HTTP and Firefox enforce the real origin boundary;
+// Firebase/Express/cookie-parser are synthetic and no provider is contacted.
+async function authorizedGreetingServers(t) {
+ const app={middleware:[],routes:{},use(fn){this.middleware.push(fn);},get(path,fn){this.routes[path]=fn;}};
+ const verified=[];
+ const modules={
+  'firebase-functions':{https:{onRequest:fn=>fn}},
+  'firebase-admin':{initializeApp(){},auth:()=>({verifyIdToken:async token=>{
+   verified.push(token);
+   if(token!=='synthetic-authorized-token')throw Error('Synthetic invalid token');
+   return {uid:'synthetic',name:'Synthetic User'};
+  }})},
+  express:()=>app,
+  'cookie-parser':()=>((req,res,next)=>{
+   const value=(req.headers.cookie||'').split(';').map(part=>part.trim()).find(part=>part.startsWith('__session='));
+   req.cookies=value?{__session:value.slice('__session='.length)}:{};
+   return next();
+  }),
+ };
+ const exports={};
+ vm.runInNewContext(await readFile('authorized-https-endpoint/functions/index.js','utf8'),{
+  exports,console:{log(){},error(){}},require:name=>{assert.ok(Object.hasOwn(modules,name),'Unexpected fixture module '+name);return modules[name];},
+ },{filename:'authorized-https-endpoint/functions/index.js',timeout:1000});
+ assert.equal(exports.app,app);
+ const server=http.createServer(async(req,res)=>{
+  try {
+   const url=new URL(req.url,'http://fixture.invalid');
+   if(['/', '/main.js','/main.css','/firebase-logo.png'].includes(url.pathname)) {
+    const name=url.pathname==='/'?'index.html':url.pathname.slice(1);
+    let body=await readFile(resolve(root,'authorized-https-endpoint/public',name));
+    if(name==='index.html')body=fixtureHtml(body.toString());
+    res.setHeader('Content-Type',{'index.html':'text/html','main.js':'application/javascript','main.css':'text/css','firebase-logo.png':'image/png'}[name]);
+    res.end(body);return;
+   }
+   if(url.pathname==='/public-control') {
+    // Public, fixed-value positive control: Firefox can read a different
+    // origin when that response explicitly grants anonymous read access.
+    res.setHeader('Access-Control-Allow-Origin','*');
+    res.setHeader('Content-Type','text/plain');res.end('Synthetic public control');return;
+   }
+   res.status=code=>{res.statusCode=code;return res;};
+   res.send=body=>{res.end(String(body));return res;};
+   let index=0;
+   const next=()=>{
+    const middleware=app.middleware[index++];
+    if(middleware)return middleware(req,res,next);
+    if(req.method==='GET'&&url.pathname==='/hello')return app.routes['/hello'](req,res);
+    return res.status(404).send('Not found');
+   };
+   await next();
+  } catch {
+   res.statusCode=500;res.end('Synthetic transport failure');
+  }
+ });
+ const other=http.createServer((req,res)=>{
+  res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Other origin</title><h1>Other origin</h1>');
+ });
+ for(const item of [server,other]) {
+  await new Promise((resolve,reject)=>{item.once('error',reject);item.listen(0,'127.0.0.1',resolve);});
+  t.after(async()=>{item.closeAllConnections();await new Promise(resolve=>item.close(resolve));});
+ }
+ return {appOrigin:'http://127.0.0.1:'+server.address().port,otherOrigin:'http://127.0.0.1:'+other.address().port,verified};
+}
+async function authorizedBrowserContext(t,viewport,origins) {
+ const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
+ const context=await browser.newContext({viewport,serviceWorkers:'block'}),unexpected=[];
+ await context.routeWebSocket('**/*',socket=>socket.close());
+ await context.route('**/*',route=>{
+  if(!origins.includes(new URL(route.request().url()).origin)){unexpected.push('Unexpected origin');return route.abort('blockedbyclient');}
+  return route.continue();
+ });
+ return {context,unexpected};
+}
+for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},mobile:{width:390,height:844}})) {
+ test('authorized page preserves both same-origin sign-in methods and sign-out: '+layout,{timeout:90000},async t=>{
+  await mkdir('test-results',{recursive:true});
+  const {appOrigin,otherOrigin,verified}=await authorizedGreetingServers(t);
+  const {context,unexpected}=await authorizedBrowserContext(t,viewport,[appOrigin,otherOrigin]);
+  await context.addInitScript(()=>{
+   let listener;
+   const user={uid:'synthetic',getIdToken:async()=> 'synthetic-authorized-token'};
+   const auth={currentUser:null,
+    onAuthStateChanged(fn){listener=fn;fn(null);},
+    async signInWithPopup(){auth.currentUser=user;listener(user);},
+    async signOut(){auth.currentUser=null;listener(null);},
+   };
+   const authFunction=()=>auth;authFunction.GoogleAuthProvider=class {};
+   window.firebase={auth:authFunction};
+  });
+  const page=await context.newPage(),errors=[],warnings=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',message=>{if(message.type()==='error')errors.push(message.text());if(message.type()==='warning')warnings.push(message.text());});
+  await page.goto(appOrigin+'/');assert.equal(new URL(page.url()).origin,appOrigin);
+  assert.equal(await page.title(),'Welcome email demo');
+  assert.ok((await page.locator('body').innerText()).includes('Authorized HTTP Function demo'));
+  assert.equal(await page.locator('nextjs-portal,vite-error-overlay').count(),0);
+  assert.equal(await page.locator('#demo-signed-out-card').isVisible(),true);
+  assert.equal(await page.locator('#demo-signed-in-card').isVisible(),false);
+  await page.getByRole('button',{name:/Sign in with Google/}).click();
+  await page.waitForFunction(()=>document.querySelector('#demo-response').textContent==='Hello Synthetic User'&&document.querySelector('#demo-response-cookie').textContent==='Hello Synthetic User');
+  assert.equal(await page.locator('#demo-signed-in-card').isVisible(),true);
+  assert.equal(await page.locator('#demo-signed-out-card').isVisible(),false);
+  assert.equal(await page.locator('#demo-url').innerText(),appOrigin+'/hello');
+  assert.equal(await page.locator('#demo-url-cookie').innerText(),appOrigin+'/hello');
+  assert.equal(verified.length,2);
+  const dimensions=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth}));
+  assert.ok(dimensions.document<=dimensions.viewport+1,'The signed-in page must not scroll horizontally.');
+  await page.screenshot({path:'test-results/authorized-same-origin-'+layout+'.png',fullPage:true});
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#demo-signed-out-card').style.display==='block');
+  assert.equal(await page.locator('#demo-signed-in-card').isVisible(),false);
+  assert.equal((await context.request.get(appOrigin+'/hello')).status(),403);
+  assert.deepEqual(errors,[]);assert.deepEqual(warnings,[]);assert.deepEqual(unexpected,[]);
+  t.diagnostic('Actual index.html/main.js/main.css and authorization handler; sign-in, both real HTTP transports, and sign-out exercised. Firebase SDK and Express/cookie parsing are fixtures; remote theme/SDK scripts are omitted. Functional origin regression, not production authentication or full theme visual QA.');
+ });
+ test('another browser origin cannot read the authorized greeting: '+layout,{timeout:90000},async t=>{
+  const {appOrigin,otherOrigin,verified}=await authorizedGreetingServers(t);
+  const {context,unexpected}=await authorizedBrowserContext(t,viewport,[appOrigin,otherOrigin]);
+  await context.addCookies([{name:'__session',value:'synthetic-authorized-token',url:appOrigin}]);
+  const page=await context.newPage(),errors=[],messages=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',message=>{if(['error','warning'].includes(message.type()))messages.push(message.text());});
+  await page.goto(otherOrigin);assert.equal(await page.title(),'Other origin');
+  const positive=await page.evaluate(async api=>{const r=await fetch(api+'/public-control',{credentials:'omit'});return {status:r.status,body:await r.text()};},appOrigin);
+  assert.deepEqual(positive,{status:200,body:'Synthetic public control'});
+  const direct=await fetch(appOrigin+'/hello',{headers:{Origin:otherOrigin,Authorization:'Bearer synthetic-authorized-token'}});
+  assert.equal(direct.status,200);assert.equal(await direct.text(),'Hello Synthetic User');
+  assert.equal(direct.headers.get('access-control-allow-origin'),null);
+  assert.equal(direct.headers.get('access-control-allow-credentials'),null);
+  const rejected=await page.evaluate(async api=>{
+   const rows=[];
+   for(const options of [{credentials:'include'},{credentials:'omit',headers:{Authorization:'Bearer synthetic-authorized-token'}}]) {
+    try{await fetch(api+'/hello',options);rows.push(false);}catch{rows.push(true);}
+   }
+   return rows;
+  },appOrigin);
+  assert.deepEqual(rejected,[true,true]);assert.ok(verified.length>=2);
+  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+  assert.ok(messages.length>=2);
+  assert.ok(messages.every(value=>value.includes(appOrigin)&&/Cross-Origin Request Blocked/.test(value)&&/Access-Control-Allow-Origin|CORS/i.test(value)));
+  t.diagnostic('Firefox enforces missing CORS grants for a credentialed cookie read and a Bearer-token preflight across two loopback origins. A fixed anonymous-read control succeeds. Direct authenticated non-browser access still works; CORS does not stop requests or replace authentication.');
  });
 }

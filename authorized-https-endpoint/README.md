@@ -10,6 +10,14 @@ Once authorized the function respond with 'Hello <username>'.
 
 This sample comes with a simple web-based UI which code is in [public](public) directory that lets you sign-in Firebase and initiates an authorized XHR to the Function.
 
+The page calls `/hello` through the existing Firebase Hosting rewrite on the same
+site. Both the Bearer token and `__session` cookie examples use that route. The
+function does not grant other sites permission to read its responses through
+cross-origin resource sharing (CORS). A separate browser origin cannot read the
+greeting. Direct non-browser callers must still provide a valid Firebase ID
+token. This browser restriction does not replace authentication or request-rate
+controls.
+
 
 ## Setting up the sample
 
