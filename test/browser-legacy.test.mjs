@@ -521,3 +521,177 @@ for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},
   t.diagnostic('Firefox enforces the cross-origin JSON preflight boundary. The public control and direct credential-bearing non-browser exchange still work. CORS is a browser response policy, not authentication or rate limiting.');
  });
 }
+
+
+// Actual search source and tracked Hosting route with synthetic provider SDKs.
+// The fixed source is compiled before any HTTP request is accepted.
+async function searchSampleServers(t) {
+ const uid='SyntheticUserA',calls={verified:[],keys:[],logs:[]};
+ const app={middleware:[],routes:{},use(fn){this.middleware.push(fn);},get(paths,fn){for(const path of Array.isArray(paths)?paths:[paths])this.routes[path]=fn;}};
+ const modules={
+  'firebase-functions':{https:{onRequest:fn=>fn},config:()=>({algolia:{app_id:'synthetic-app',api_key:'synthetic-admin',search_key:'synthetic-search'}}),firestore:{document:()=>({onCreate:fn=>fn})}},
+  'firebase-admin':{initializeApp(){},auth:()=>({verifyIdToken:async token=>{
+   calls.verified.push(token);if(token!=='synthetic-id-token')throw Error('synthetic-private-provider-error');
+   return {uid,email:'synthetic-private-email'};
+  }})},
+  express:()=>app,
+  algoliasearch:()=>({generateSecuredApiKey:(key,params)=>{
+   assert.equal(key,'synthetic-search');assert.equal(params.userToken,uid);
+   assert.equal(params.filters,'author:'+JSON.stringify(uid));
+   calls.keys.push(params);return 'synthetic-scoped-key';
+  }}),
+ };
+ const exports={};
+ vm.runInNewContext(await readFile('fulltext-search-firestore/functions/index.js','utf8'),{
+  exports,console:{log:(...args)=>calls.logs.push(args),error:(...args)=>calls.logs.push(args)},
+  require:name=>{assert.ok(Object.hasOwn(modules,name),'Unexpected fixture module '+name);return modules[name];},
+ },{filename:'fulltext-search-firestore/functions/index.js',timeout:1000});
+ assert.equal(exports.getSearchKey,app);assert.equal(app.routes['/'],app.routes['/search-key']);
+ const config=JSON.parse(await readFile('fulltext-search-firestore/firebase.json','utf8'));
+ const rewrite=config.hosting.rewrites.find(rule=>rule.source==='/search-key');
+ assert.equal(rewrite?.function,'getSearchKey');
+ const server=http.createServer(async(req,res)=>{
+  try {
+   const url=new URL(req.url,'http://fixture.invalid');
+   if(['/', '/index.js'].includes(url.pathname)) {
+    const name=url.pathname==='/'?'index.html':'index.js';
+    let body=await readFile(resolve(root,'fulltext-search-firestore/public',name));
+    if(name==='index.html')body=fixtureHtml(body.toString());
+    res.setHeader('Content-Type',name==='index.html'?'text/html':'application/javascript');res.end(body);return;
+   }
+   if(url.pathname==='/public-control') {
+    res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Content-Type','text/plain');res.end('Synthetic public control');return;
+   }
+   if(url.pathname==='/markup-control') {
+    res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Markup control</title><img src=/missing-control onerror="window.searchInjected=true">');return;
+   }
+   const routePath=url.pathname===rewrite.source?rewrite.source:url.pathname==='/direct-api/'?'/':null;
+   if(!routePath){res.statusCode=404;res.end('Not found');return;}
+   res.status=code=>{res.statusCode=code;return res;};
+   res.sendStatus=code=>{res.statusCode=code;res.end(String(code));return res;};
+   res.send=value=>{res.end(String(value));return res;};
+   res.set=(name,value)=>{res.setHeader(name,value);return res;};
+   res.json=value=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value));return res;};
+   let index=0;
+   const next=()=>{
+    const middleware=app.middleware[index++];if(middleware)return middleware(req,res,next);
+    if(req.method==='GET'&&app.routes[routePath])return app.routes[routePath](req,res);
+    return res.status(404).send('Not found');
+   };
+   await next();
+  } catch {res.statusCode=500;res.end('Synthetic transport failure');}
+ });
+ const other=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Other origin</title><h1>Other origin</h1>');});
+ for(const item of [server,other]) {
+  await new Promise((resolve,reject)=>{item.once('error',reject);item.listen(0,'127.0.0.1',resolve);});
+  t.after(async()=>{item.closeAllConnections();await new Promise(resolve=>item.close(resolve));});
+ }
+ return {appOrigin:'http://127.0.0.1:'+server.address().port,otherOrigin:'http://127.0.0.1:'+other.address().port,calls,uid};
+}
+for(const [layout,viewport] of Object.entries({desktop:{width:1280,height:1000},mobile:{width:390,height:844}})) {
+ test('search page preserves authenticated/public demo flows, text results and recoverable note writes: '+layout,{timeout:90000},async t=>{
+  await mkdir('test-results',{recursive:true});
+  const {appOrigin,otherOrigin,calls,uid}=await searchSampleServers(t);
+  const {context,unexpected}=await authorizedBrowserContext(t,viewport,[appOrigin,otherOrigin]);
+  await context.addInitScript(()=>{
+   window.syntheticToken='synthetic-id-token';window.syntheticSearchFailure=false;window.syntheticWrites=[];
+   window.syntheticWriteMode='pending';window.syntheticSearches=[];
+   const auth={currentUser:null,async signInAnonymously(){auth.currentUser={uid:'SyntheticUserA',getIdToken:async()=>window.syntheticToken};}};
+   window.firebase={auth:()=>auth,firestore:()=>({collection:name=>({add:async value=>{
+    if(name!=='notes')throw Error('Unexpected synthetic collection');
+    window.syntheticWrites.push(value);
+    if(window.syntheticWriteMode==='failure')throw Error('synthetic-private-write-error');
+    if(window.syntheticWriteMode==='pending')await new Promise(resolve=>{window.finishSyntheticWrite=resolve;});
+    return {id:'synthetic-note'};
+   }})})};
+   window.algoliasearch=(app,key)=>({initIndex:name=>({search:async params=>{
+    if(app!=='synthetic-app'||name!=='notes'||!['synthetic-scoped-key','synthetic-public-key'].includes(key))throw Error('Unexpected synthetic search inputs');
+    window.syntheticSearches.push({key,params});
+    if(window.syntheticSearchFailure)throw Error('synthetic-private-search-error');
+    return {hits:[{text:key==='synthetic-public-key'?'Synthetic public note':'<img src=x onerror=window.searchInjected=true>Synthetic private note'}]};
+   }})});
+  });
+  const control=await context.newPage();await control.goto(appOrigin+'/markup-control');
+  await control.waitForFunction(()=>window.searchInjected===true);await control.close();
+  const page=await context.newPage(),errors=[],warnings=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',message=>{if(message.type()==='error')errors.push(message.text());if(message.type()==='warning')warnings.push(message.text());});
+  await page.goto(appOrigin);assert.equal(await page.title(),'Full Text Search via Algolia and Cloud Firestore');
+  assert.ok((await page.locator('body').innerText()).includes('Results'));
+  assert.equal(await page.locator('nextjs-portal,vite-error-overlay').count(),0);
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  assert.equal(await page.locator('#status').innerText(),'Set ALGOLIA_APP_ID in index.js before searching.');
+  assert.equal(calls.keys.length,0);assert.equal(await page.getByRole('button',{name:'Search',exact:true}).isEnabled(),true);
+  await page.evaluate(()=>{ALGOLIA_APP_ID='synthetic-app';});
+  await page.getByLabel('Search notes',{exact:true}).fill('synthetic query');
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Search complete.');
+  assert.equal(calls.keys.length,1);assert.equal(calls.keys[0].userToken,uid);
+  assert.ok((await page.locator('#results').innerText()).includes('<img src=x onerror=window.searchInjected=true>Synthetic private note'));
+  assert.equal(await page.locator('#results img').count(),0);assert.notEqual(await page.evaluate(()=>window.searchInjected),true);
+  await page.evaluate(()=>{window.syntheticToken='synthetic-invalid-token';});
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Search failed. Please try again.');
+  assert.equal(await page.locator('#results').innerText(),'');assert.equal(calls.keys.length,1);
+  await page.evaluate(()=>{window.syntheticToken='synthetic-id-token';window.syntheticSearchFailure=true;});
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Search failed. Please try again.');
+  assert.ok(!(await page.locator('body').innerText()).includes('synthetic-private-search-error'));
+  await page.evaluate(()=>{window.syntheticSearchFailure=false;});
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Search complete.');
+  const keyCount=calls.keys.length;
+  await page.evaluate(()=>{ALGOLIA_SEARCH_KEY='synthetic-public-key';});
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Search complete.');
+  assert.ok((await page.locator('#results').innerText()).includes('Synthetic public note'));assert.equal(calls.keys.length,keyCount);
+  await page.evaluate(()=>{ALGOLIA_SEARCH_KEY='';});
+  await page.getByLabel('Note text',{exact:true}).fill('Synthetic submitted note');
+  await page.getByRole('button',{name:'Add Note to Firestore / Algolia',exact:true}).click();
+  await page.waitForFunction(()=>window.syntheticWrites.length===1&&typeof window.finishSyntheticWrite==='function');
+  assert.equal(await page.getByRole('button',{name:'Search',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'Add Note to Firestore / Algolia',exact:true}).isDisabled(),true);
+  await page.getByLabel('Note text',{exact:true}).fill('Synthetic next note');
+  await page.evaluate(()=>window.finishSyntheticWrite());
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Note saved.');
+  assert.equal(await page.getByLabel('Note text',{exact:true}).inputValue(),'Synthetic next note');
+  assert.deepEqual(await page.evaluate(()=>window.syntheticWrites[0]),{author:[uid],text:'Synthetic submitted note'});
+  await page.evaluate(()=>{window.syntheticWriteMode='failure';});
+  await page.getByRole('button',{name:'Add Note to Firestore / Algolia',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Could not save the note. Please try again.');
+  assert.equal(await page.getByLabel('Note text',{exact:true}).inputValue(),'Synthetic next note');
+  await page.evaluate(()=>{window.syntheticWriteMode='success';});
+  await page.getByRole('button',{name:'Add Note to Firestore / Algolia',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Note saved.');
+  assert.equal(await page.getByLabel('Note text',{exact:true}).inputValue(),'');
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Search complete.');
+  const dimensions=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth}));
+  assert.ok(dimensions.document<=dimensions.viewport+1,'The search page must fit the viewport.');
+  assert.deepEqual(errors,[]);assert.deepEqual(warnings,[]);assert.deepEqual(unexpected,[]);
+  for(const value of ['synthetic-id-token','synthetic-private-provider-error','synthetic-private-email'])assert.ok(!JSON.stringify(calls.logs).includes(value));
+  await page.screenshot({path:'test-results/search-text-and-recovery-'+layout+'.png',fullPage:true});
+  t.diagnostic('Actual page/client/handler with synthetic SDKs and tracked Hosting routing. A positive HTML control executes; the same markup remains text in results. Private/public modes, failed authorization, supplier errors, write retry and concurrent draft preservation are exercised. Real Algolia filtering, Firebase rules and provider deployment remain unverified.');
+ });
+ test('search key stays private to the browser origin while direct clients remain supported: '+layout,{timeout:90000},async t=>{
+  const {appOrigin,otherOrigin,calls}=await searchSampleServers(t);
+  const {context,unexpected}=await authorizedBrowserContext(t,viewport,[appOrigin,otherOrigin]);
+  const page=await context.newPage(),errors=[],messages=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',message=>{if(['error','warning'].includes(message.type()))messages.push(message.text());});
+  await page.goto(otherOrigin);assert.equal(await page.title(),'Other origin');
+  const result=await page.evaluate(async api=>{
+   const publicResponse=await fetch(api+'/public-control',{credentials:'omit'});
+   let blocked=false;try{await fetch(api+'/search-key',{headers:{Authorization:'Bearer synthetic-id-token'}});}catch{blocked=true;}
+   return {control:await publicResponse.text(),blocked};
+  },appOrigin);
+  assert.deepEqual(result,{control:'Synthetic public control',blocked:true});assert.equal(calls.keys.length,0);
+  for(const path of ['/search-key','/direct-api/']) {
+   const response=await fetch(appOrigin+path,{headers:{Origin:otherOrigin,Authorization:'Bearer synthetic-id-token'}});
+   assert.equal(response.status,200);assert.deepEqual(await response.json(),{key:'synthetic-scoped-key'});
+   assert.equal(response.headers.get('access-control-allow-origin'),null);assert.equal(response.headers.get('cache-control'),'private, no-store');
+  }
+  assert.equal(calls.keys.length,2);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+  assert.ok(messages.length>=1&&messages.every(value=>value.includes(appOrigin)&&/Cross-Origin Request Blocked/.test(value)&&/Access-Control-Allow-Origin|CORS/i.test(value)));
+ });
+}

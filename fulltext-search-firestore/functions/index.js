@@ -51,7 +51,7 @@ admin.initializeApp();
 async function getFirebaseUser(req, res, next) {
   console.log('Check if request is authorized with Firebase ID token');
 
-  if (!req.headers.authorization || !req.headers.authorization.startsWith('Bearer ')) {
+  if (typeof req.headers.authorization !== 'string' || !req.headers.authorization.startsWith('Bearer ') || !req.headers.authorization.slice(7)) {
     console.error(
       'No Firebase ID token was passed as a Bearer token in the Authorization header.',
       'Make sure you authorize your request by providing the following HTTP header:',
@@ -67,12 +67,15 @@ async function getFirebaseUser(req, res, next) {
   }
 
   try {
-    const decodedIdToken = admin.auth().verifyIdToken(idToken);
-    console.log('ID Token correctly decoded', decodedIdToken);
+    const decodedIdToken = await admin.auth().verifyIdToken(idToken);
+    if (!decodedIdToken || typeof decodedIdToken.uid !== 'string' || !decodedIdToken.uid || decodedIdToken.uid.length > 128) {
+      return res.status(403).send('Unauthorized');
+    }
+    console.log('ID Token correctly decoded');
     req.user = decodedIdToken;
     return next();
   } catch(error) {
-    console.error('Error while verifying Firebase ID token:', error);
+    console.error('Firebase ID token verification failed.');
     return res.status(403).send('Unauthorized');
   }
 }
@@ -83,9 +86,12 @@ async function getFirebaseUser(req, res, next) {
 // https://expressjs.com/en/4x/api.html
 const app = require('express')();
 
-// We'll enable CORS support to allow the function to be invoked
-// from our app client-side.
-app.use(require('cors')({origin: true}));
+// The browser uses the same-origin Firebase Hosting route.
+// Authentication responses must not be cached or shared with other origins.
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 
 // Then we'll also use a special 'getFirebaseUser' middleware which
 // verifies the Authorization header and adds a `user` field to the
@@ -94,14 +100,14 @@ app.use(require('cors')({origin: true}));
 app.use(getFirebaseUser);
 
 // Add a route handler to the app to generate the secured key
-app.get('/', (req, res) => {
+app.get(['/', '/search-key'], (req, res) => {
   // Create the params object as described in the Algolia documentation:
   // https://www.algolia.com/doc/guides/security/api-keys/#generating-api-keys
   const params = {
-    // This filter ensures that only documents where author == user_id will be readable
-    filters: `author:${req.user.user_id}`,
-    // We also proxy the user_id as a unique token for this key.
-    userToken: req.user.user_id,
+    // Pass the verified user ID as one quoted author-filter value.
+    filters: 'author:' + JSON.stringify(req.user.uid),
+    // Associate this key with the same verified user ID.
+    userToken: req.user.uid,
   };
 
   // Call the Algolia API to generate a unique key based on our search key
