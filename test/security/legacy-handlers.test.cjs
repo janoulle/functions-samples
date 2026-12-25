@@ -26,7 +26,6 @@ function authFixture(status=200,failure=false,tokenFailure=false) {
  const calls={requests:[],tokens:[],logs:[]};
  const modules={
   'firebase-functions':{https:{onRequest:fn=>fn}},
-  cors:()=>((req,res,next)=>next()),
   'firebase-admin':{initializeApp(){},credential:{cert:()=>({})},auth:()=>({createCustomToken:async name=>{
    calls.tokens.push(name);if(tokenFailure)throw Error('synthetic-sensitive-token-error');return 'synthetic-response-token';
   }})},

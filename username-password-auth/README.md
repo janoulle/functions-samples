@@ -34,4 +34,12 @@ The [httpbin](https://httpbin.org) request & response service is used for the ba
 
 The main page will detect the sign-in through the Firebase Auth State observer and display the signed-In user information.
 
+The page sends its sign-in request to `/auth` on the same site. The Hosting
+rewrite in `firebase.json` forwards that request to the `auth` function. Deploy
+Hosting and Functions together when releasing this change. Other browser
+origins do not receive cross-origin resource sharing (CORS) permission to read
+the authentication response. Direct non-browser callers can still use the
+function with the required username and password. CORS is a browser read
+restriction; it does not replace authentication or request-rate controls.
+
 NOTE: In production you'll need to update the placeholder `authenticate` function in `./functions/index.js` so that it authenticates with your own credentials system.
